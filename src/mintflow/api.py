@@ -171,3 +171,25 @@ def label_shot(request: Request, shot_id: int, value: str, s: Session = Depends(
     shot.editor_keep = {"keep": True, "drop": False, "clear": None}[value]
     return templates.TemplateResponse(request, "_shot.html", {"shot": shot,
                                                               "asset": shot.asset})
+
+
+@app.get("/clients/{slug}/report", response_class=HTMLResponse)
+def client_report_page(slug: str, request: Request, month: str | None = None,
+                       s: Session = Depends(db)):
+    import calendar
+    from datetime import date
+
+    from mintflow.footfall import client_report
+    from mintflow.models import Client
+
+    c = s.scalar(select(Client).where(Client.slug == slug))
+    if c is None:
+        raise HTTPException(404, "Client not found")
+    try:
+        y, m = (int(x) for x in month.split("-")) if month else (date.today().year,
+                                                                date.today().month)
+        rep = client_report(s, c, y, m)
+    except ValueError:
+        raise HTTPException(400, "month must be YYYY-MM") from None
+    return templates.TemplateResponse(request, "report.html", {
+        "rep": rep, "month_name": f"{calendar.month_name[m]} {y}"})

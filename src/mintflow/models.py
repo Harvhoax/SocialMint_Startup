@@ -43,6 +43,8 @@ class Client(Base):
     # Instagram professional account to publish to (token lives in .env, never here)
     instagram_user_id: Mapped[str | None] = mapped_column(String(40))
     instagram_username: Mapped[str | None] = mapped_column(String(60))
+    # Counter staff enter this PIN to log redemptions (PBKDF2 hash; the PIN is never stored)
+    redeem_pin_hash: Mapped[str | None] = mapped_column(String(200))
     shoots: Mapped[list["Shoot"]] = relationship(back_populates="client")
 
 
@@ -316,3 +318,59 @@ class Post(Base):
     reel: Mapped[Reel] = relationship()
     client: Mapped[Client] = relationship()
     edit_plan: Mapped[EditPlanRecord] = relationship()
+
+
+class OfferCode(Base):
+    """A trackable code for one reel, e.g. BREW10-K7Q: the offer BREW10 plus a reel suffix."""
+
+    __tablename__ = "offer_codes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    offer: Mapped[str] = mapped_column(String(40))          # the brand-kit offer it belongs to
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    reel_id: Mapped[int | None] = mapped_column(ForeignKey("reels.id"), index=True)
+    label: Mapped[str | None] = mapped_column(String(200))   # e.g. "table tent", if not a reel
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    max_redemptions: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    client: Mapped[Client] = relationship()
+    reel: Mapped["Reel | None"] = relationship()
+
+
+class Redemption(Base):
+    """One customer visit proven by a code. Stores no customer personal data."""
+
+    __tablename__ = "redemptions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code_id: Mapped[int] = mapped_column(ForeignKey("offer_codes.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    source: Mapped[str] = mapped_column(String(20), default="counter")  # counter|whatsapp|cli
+    bill_amount: Mapped[float | None] = mapped_column(Float)
+    party_size: Mapped[int | None] = mapped_column(Integer)
+    recorded_by: Mapped[str] = mapped_column(String(120))
+    code: Mapped[OfferCode] = relationship()
+
+
+class ShortLink(Base):
+    """/r/<slug> redirect (WhatsApp chat, Maps, menu) so clicks count per reel."""
+
+    __tablename__ = "short_links"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(16), unique=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    code_id: Mapped[int | None] = mapped_column(ForeignKey("offer_codes.id"))
+    kind: Mapped[str] = mapped_column(String(20))   # whatsapp | maps | url
+    target: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    client: Mapped[Client] = relationship()
+    code: Mapped[OfferCode | None] = relationship()
+
+
+class Click(Base):
+    """A short-link visit: time and device class only (no IP, no identifiers)."""
+
+    __tablename__ = "clicks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    link_id: Mapped[int] = mapped_column(ForeignKey("short_links.id"), index=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    device: Mapped[str] = mapped_column(String(10))  # mobile | desktop | bot

@@ -654,5 +654,120 @@ def post_cancel(post: int = typer.Option(..., help="Post id")) -> None:
     typer.echo(f"Post {post} cancelled")
 
 
+@app.command("redeem-pin")
+def redeem_pin(
+    client: str = typer.Option(..., help="Client slug"),
+    pin: str = typer.Option(..., prompt=True, hide_input=True, confirmation_prompt=True,
+                            help="4-8 digit PIN for counter staff"),
+) -> None:
+    """Set the PIN counter staff use on the redeem page (only a hash is stored)."""
+    from mintflow.footfall import hash_pin
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        _client(s, client).redeem_pin_hash = hash_pin(pin)
+    typer.echo(f"PIN set. Staff page: {settings.public_base_url}/redeem/{client}")
+
+
+@app.command("proof-kit")
+def proof_kit(
+    reel: int | None = typer.Option(None, help="Reel id (uses its code)"),
+    client: str | None = typer.Option(None, help="Client slug, for a code not tied to a reel"),
+    offer: str | None = typer.Option(None, help="Offer from the brand kit, e.g. BREW10"),
+    label: str | None = typer.Option(None, help="Where a non-reel code is used, e.g. table tent"),
+) -> None:
+    """Make the tracking pieces for a reel: its code, WhatsApp/Maps short links and QR codes."""
+    from mintflow.brand import get_kit
+    from mintflow.footfall import issue_code, make_link, qr_png, whatsapp_target
+    from mintflow.models import OfferCode, Reel
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        if reel is not None:
+            r = s.get(Reel, reel)
+            if r is None:
+                raise typer.BadParameter(f"No reel {reel}")
+            c = r.shoot.client
+            oc = s.scalar(select(OfferCode).where(OfferCode.reel_id == r.id))
+            kit = get_kit(s, c)
+            if oc is None:
+                base = offer or (kit.offer_codes[0] if kit and kit.offer_codes else None)
+                if not base:
+                    raise typer.BadParameter("No offer: pass --offer or add one to the brand kit")
+                oc = issue_code(s, c, base, r)
+        else:
+            if not (client and offer):
+                raise typer.BadParameter("Pass --reel, or --client with --offer")
+            c = _client(s, client)
+            kit = get_kit(s, c)
+            oc = issue_code(s, c, offer, label=label)
+        out_dir = settings.storage_dir / f"client-{c.id}" / "proof"
+        typer.echo(f"Code: {oc.code}" + (f"  (reel {oc.reel_id})" if oc.reel_id else ""))
+        targets = []
+        if kit and kit.whatsapp_business:
+            targets.append(("whatsapp", whatsapp_target(
+                kit.whatsapp_business, f"Hi {c.name}! I saw your reel. My code: {oc.code}")))
+        if kit and kit.maps_url:
+            targets.append(("maps", kit.maps_url))
+        if not targets:
+            typer.echo("Add whatsapp_business and/or maps_url to the brand kit for links.")
+        for kind, target in targets:
+            link = make_link(s, c, kind, target, oc)
+            url = f"{settings.public_base_url.rstrip('/')}/r/{link.slug}"
+            png = qr_png(url, out_dir / f"{oc.code}_{kind}.png")
+            typer.echo(f"  {kind:<8} {url}\n           QR: {png}")
+    if settings.public_base_url.startswith("http://127.0.0.1"):
+        typer.echo("Note: links point at this PC. Set MINTFLOW_PUBLIC_BASE_URL to the public "
+                   "address before printing QR codes.")
+
+
+@app.command("redeem")
+def redeem_cmd(
+    client: str = typer.Option(..., help="Client slug"),
+    code: str = typer.Option(..., help="Code the customer showed"),
+    bill: float | None = typer.Option(None, help="Bill amount"),
+    people: int | None = typer.Option(None, help="Party size"),
+) -> None:
+    """Log a redemption by hand (staff normally use the redeem page)."""
+    from mintflow.footfall import redeem
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        res = redeem(s, _client(s, client), code, "editor:cli", "cli", bill, people)
+    typer.echo(res.message)
+    if not res.ok:
+        raise typer.Exit(1)
+
+
+@app.command()
+def report(
+    client: str = typer.Option(..., help="Client slug"),
+    month: str | None = typer.Option(None, help="YYYY-MM, default this month"),
+) -> None:
+    """Monthly proof: visits and clicks per reel next to Instagram reach."""
+    from datetime import date
+
+    from mintflow.footfall import client_report
+
+    y, m = (int(x) for x in month.split("-")) if month else (date.today().year,
+                                                            date.today().month)
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        rep = client_report(s, _client(s, client), y, m)
+    typer.echo(f"{rep.client} {y}-{m:02d}: {rep.visits} visits, {rep.clicks} clicks, "
+               f"bills {rep.bill_total:,.0f}")
+    typer.echo(f"{'code':<14}{'reach':>7}{'clicks':>8}{'visits':>8}{'per 1k':>8}  reel")
+    for r in rep.rows:
+        per = r.visits_per_1k_reach
+        typer.echo(f"{r.code:<14}{r.reach if r.reach is not None else '-':>7}{r.clicks:>8}"
+                   f"{r.visits:>8}{per if per is not None else '-':>8}  {r.title}")
+
+
 if __name__ == "__main__":
     app()

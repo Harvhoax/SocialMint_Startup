@@ -116,6 +116,36 @@ mintflow posts
 - The API cannot add Instagram's music library: music must already be in the video and
   licensed for commercial use.
 
+## Footfall proof (Week 8)
+
+Every reel gets its own code: the brand kit's offer plus a short suffix (`BREW10-K7Q`). It is
+burned into the reel's end card, added to the caption, and counted when a customer shows it.
+
+```powershell
+mintflow redeem-pin --client brew                 # staff PIN (only a hash is stored)
+mintflow proof-kit --reel 12                       # code + WhatsApp/Maps short links + QR PNGs
+mintflow proof-kit --client brew --offer BREW10 --label "table tent"   # code not tied to a reel
+mintflow report --client brew --month 2026-12      # or /clients/brew/report in the dashboard
+```
+
+- Staff log codes on a phone page: `/redeem/<client>` (code, optional bill and party size, PIN).
+  Five wrong PINs lock the page for 15 minutes.
+- Short links `/r/<slug>` open the cafe's WhatsApp chat (code pre-filled) or Maps, and count
+  clicks per reel. Link previews from chat apps are not counted as people.
+- The report shows reach and views (Instagram) next to clicks, visits, people and bills, and
+  visits per 1,000 reach. Visits are a floor: not every customer shows the code.
+- No customer data is stored: no names, numbers or IP addresses.
+
+**Public pages run as a separate app**, so the internal dashboard is never exposed:
+
+```powershell
+uvicorn mintflow.public:app --port 8001            # only /r/... and /redeem/...
+cloudflared tunnel --url http://localhost:8001     # free; gives a public https address
+```
+
+Set `MINTFLOW_PUBLIC_BASE_URL` to that address before printing QR codes. A free quick tunnel's
+address changes each run; a named tunnel on your own domain keeps it fixed.
+
 ## Layout
 
 - `src/mintflow/editplan.py` - edit plan schema (AI output, renderer input)

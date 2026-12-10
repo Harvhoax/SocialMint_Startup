@@ -1,14 +1,49 @@
 {
   "name": "Brew & Bun, Chembur",
-  "caption": {"font": "Poppins", "primary": "#FFFFFF", "highlight": "#2EC4B6", "outline": "#1B1B1B"},
-  "words_avoid": ["cheap", "best in Mumbai", "guaranteed"],
-  "prices": {"Cold Coffee": 180, "Classic Bun Maska": 90, "Combo": 249},
+  "caption": {
+    "font": "Poppins",
+    "primary": "#FFFFFF",
+    "highlight": "#2EC4B6",
+    "outline": "#1B1B1B"
+  },
+  "words_avoid": [
+    "cheap",
+    "best in Mumbai",
+    "guaranteed"
+  ],
+  "prices": {
+    "Cold Coffee": 180,
+    "Classic Bun Maska": 90,
+    "Combo": 249
+  },
   "max_discount_pct": 20,
-  "offer_codes": ["BREW10", "OPEN20"],
+  "offer_codes": [
+    "BREW10",
+    "OPEN20"
+  ],
   "require_offer_code": true,
   "closing_text": "Brew & Bun · Chembur East",
-  "music_licensed": ["lofi_cafe_cc0.mp3"],
+  "music_licensed": [
+    "lofi_cafe_cc0.mp3"
+  ],
   "min_duration_s": 8,
   "max_duration_s": 30,
-  "glossary": {"Chembur": ["kember", "chember"], "Bun Maska": ["bun maska", "bunmaska"]}
+  "glossary": {
+    "Chembur": [
+      "kember",
+      "chember"
+    ],
+    "Bun Maska": [
+      "bun maska",
+      "bunmaska"
+    ]
+  },
+  "hashtags": [
+    "mumbaicafe",
+    "chembur",
+    "mumbaifood"
+  ],
+  "caption_footer": "Open 8am-11pm · Chembur East",
+  "whatsapp_business": "910000000000",
+  "maps_url": "https://maps.google.com/?q=Chembur+East"
 }

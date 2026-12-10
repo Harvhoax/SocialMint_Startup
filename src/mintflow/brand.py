@@ -42,6 +42,8 @@ class BrandKit(BaseModel):
     glossary: dict[str, list[str]] = {}         # canonical -> misheard forms, for captions
     hashtags: list[str] = []                    # added to every Instagram caption
     caption_footer: str | None = None           # e.g. address + timings line
+    whatsapp_business: str | None = None        # cafe's own WhatsApp, for click-to-chat links
+    maps_url: str | None = None                 # Google Maps link for directions
 
     @field_validator("caption")
     @classmethod
@@ -132,7 +134,8 @@ def _plan_only_checks(plan: EditPlan, kit: BrandKit, fonts_dir: Path | None) -> 
     codes = [o.value for o in plan.overlays if o.type == "offer_code"]
     known = {c.upper() for c in kit.offer_codes}
     for code in codes:
-        if known and code.upper() not in known:
+        base = code.upper().rsplit("-", 1)[0]  # per-reel codes look like BREW10-K7Q
+        if known and code.upper() not in known and base not in known:
             checks.append(Check(level="error", code="offer_code_unknown",
                                 message=f"Offer code {code} is not one the client honours"))
     if kit.require_offer_code and not codes:

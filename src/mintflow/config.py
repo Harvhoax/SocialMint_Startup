@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     instagram_login: str = "instagram"   # instagram (graph.instagram.com) | facebook
     instagram_graph_version: str = "v21.0"
     publish_retry_minutes: float = 15.0
+    # Public address of `uvicorn mintflow.public:app` (e.g. a Cloudflare Tunnel URL).
+    # Short links and QR codes point here. Local default works only on this PC.
+    public_base_url: str = "http://127.0.0.1:8001"
     fonts_dir: Path = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 
 

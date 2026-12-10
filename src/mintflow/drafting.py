@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from hinglish_captions import CaptionStyle, Transcript
 from mintflow.brand import BrandKit, check_plan, get_kit
 from mintflow.config import Settings
+from mintflow.footfall import issue_code
 from mintflow.lifecycle import ReelState
 from mintflow.media.fcpxml import plan_srt, to_fcpxml
 from mintflow.media.render import render
@@ -69,12 +70,16 @@ def create_drafts(session: Session, shoot: Shoot, settings: Settings, req: PlanR
     kit = get_kit(session, shoot.client)
     req, style = apply_kit(req, style, kit)
     infos = shot_infos(session, shoot, transcript_model)
-    variants = plan_variants(infos, req, n_variants)
 
     reel = Reel(shoot=shoot, title=title)
     session.add(reel)
     reel.transition(ReelState.ANALYZED, actor="system", reason="shots analyzed")
     session.flush()
+    if req.offer_code and kit is not None and req.offer_code.upper() in {
+            c.upper() for c in kit.offer_codes}:
+        # the kit's offer becomes this reel's own trackable code, e.g. BREW10 -> BREW10-K7Q
+        req.offer_code = issue_code(session, shoot.client, req.offer_code, reel).code
+    variants = plan_variants(infos, req, n_variants)
 
     assets = {a.id: a for a in shoot.assets}
     render_src = {aid: (Path(a.original_path), a.has_audio) for aid, a in assets.items()}

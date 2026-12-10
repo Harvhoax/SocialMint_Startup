@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Log a code · {{ name }}</title>
+<style>
+  body { font: 17px/1.4 system-ui, sans-serif; margin: 0; background: #f6f7f8; color: #1b1f23; }
+  main { max-width: 420px; margin: auto; padding: 20px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } p.sub { color: #57606a; margin: 0 0 16px; font-size: 14px; }
+  label { display: block; font-size: 14px; margin: 12px 0 4px; color: #57606a; }
+  input { width: 100%; box-sizing: border-box; font-size: 20px; padding: 10px; border: 1px solid #ccd; border-radius: 8px; }
+  input[name=code] { text-transform: uppercase; letter-spacing: 1px; }
+  .row { display: flex; gap: 10px; } .row > div { flex: 1; }
+  button { width: 100%; margin-top: 18px; font-size: 19px; padding: 14px; border: 0; border-radius: 8px; background: #12372a; color: #fff; }
+  .msg { padding: 12px; border-radius: 8px; margin-bottom: 12px; }
+  .ok { background: #d8f3e3; } .bad { background: #fbe0de; }
+</style>
+</head>
+<body><main>
+<h1>{{ name }}</h1>
+<p class="sub">Customer showed a reel code? Log it here.</p>
+{% if msg %}<div class="msg {{ 'ok' if ok else 'bad' }}">{{ msg }}</div>{% endif %}
+<form method="post" autocomplete="off">
+  <label for="code">Code</label>
+  <input id="code" name="code" required maxlength="40" value="{{ code or '' }}" placeholder="BREW10-K7Q" autocapitalize="characters">
+  <div class="row">
+    <div><label for="bill">Bill ₹ (optional)</label><input id="bill" name="bill" inputmode="decimal"></div>
+    <div><label for="people">People (optional)</label><input id="people" name="people" inputmode="numeric"></div>
+  </div>
+  <label for="staff">Your name (optional)</label>
+  <input id="staff" name="staff" maxlength="40" value="{{ staff or '' }}">
+  <label for="pin">Staff PIN</label>
+  <input id="pin" name="pin" type="password" inputmode="numeric" required maxlength="8">
+  <button>Log visit</button>
+</form>
+</main></body>
+</html>

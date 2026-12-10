@@ -31,3 +31,5 @@ Every dependency, tool and model MintFlow uses, with its licence and cost. Check
 Planned (not yet added): Ollama (MIT) + Qwen (Apache 2.0, check size) or Gemma (Gemma terms), pysubs2 (MIT), qrcode (BSD).
 
 Avoided: Remotion (paid company licence), Postiz as a dependency (AGPL), unofficial WhatsApp libraries (break WhatsApp terms).
+
+| segno (QR codes) | BSD-3-Clause | Python dependency, unmodified |
