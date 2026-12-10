@@ -80,7 +80,9 @@ def build_command(plan: EditPlan, sources: dict[int, tuple[Path, bool]], ass_nam
     cmd = [settings.ffmpeg, "-y", "-v", "error"]
     for c in plan.clips:
         src, _ = sources[c.asset]
-        cmd += ["-ss", f"{c.in_s:.3f}", "-t", f"{c.out_s - c.in_s:.3f}", "-i", str(src)]
+        # absolute: FFmpeg runs with cwd = output folder (see render())
+        cmd += ["-ss", f"{c.in_s:.3f}", "-t", f"{c.out_s - c.in_s:.3f}", "-i",
+                str(Path(src).resolve())]
     music_idx = None
     if plan.audio.track:
         music_idx = len(plan.clips)

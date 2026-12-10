@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+from pathlib import Path
 from xml.etree.ElementTree import fromstring
 
 import pytest
@@ -24,7 +25,8 @@ def ffprobe(path) -> dict:
     return json.loads(out.stdout)
 
 
-def test_shoot_to_three_rendered_drafts(tmp_path):
+def test_shoot_to_three_rendered_drafts(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # relative storage dir, like the default .env
     raw = tmp_path / "raw"
     raw.mkdir()
     sizes = ["720x1280", "1280x720", "1080x1080"]  # portrait, landscape, square sources
@@ -38,7 +40,7 @@ def test_shoot_to_three_rendered_drafts(tmp_path):
                     "aevalsrc=sin(2*PI*220*t)*lt(mod(t\\,0.5)\\,0.05):s=44100:d=20",
                     str(music)], check=True)
 
-    settings = Settings(storage_dir=tmp_path / "store")
+    settings = Settings(storage_dir=Path("store"))
     engine = make_engine("sqlite://")
     init_db(engine)
     with session_scope(engine) as s:
