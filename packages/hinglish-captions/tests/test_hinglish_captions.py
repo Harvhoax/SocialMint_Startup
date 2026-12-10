@@ -1,5 +1,4 @@
 import pytest
-
 from hinglish_captions import CaptionStyle, Glossary, Transcript, Word, group_words, to_ass, to_srt
 from hinglish_captions.captions import GroupRules
 from hinglish_captions.script import has_devanagari, romanize

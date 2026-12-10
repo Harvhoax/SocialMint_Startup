@@ -1,0 +1,71 @@
+diff --git a/app/services/subtitle.py b/app/services/subtitle.py
+index 21bf1c0..8bfe367 100644
+--- a/app/services/subtitle.py
++++ b/app/services/subtitle.py
+@@ -16,6 +16,11 @@ model_size = config.whisper.get("model_size", "large-v3")
+ device = config.whisper.get("device", "cpu")
+ compute_type = config.whisper.get("compute_type", "int8")
+ initial_prompt = config.whisper.get("initial_prompt", "") or None
++# Optional: force a language (e.g. "hi" for Hindi/Hinglish) instead of auto-detect.
++language = config.whisper.get("language", "") or None
++# Optional: rewrite Devanagari in the output as Roman-script Hinglish, so subtitles
++# match a Roman-script video script. Needs `pip install hinglish-captions`.
++romanize_hinglish = bool(config.whisper.get("romanize_hinglish", False))
+ _WHISPER_NOT_IMPORTED = object()
+ WhisperModel = _WHISPER_NOT_IMPORTED
+ model = None
+@@ -88,6 +93,7 @@ def create(
+         vad_filter=True,
+         vad_parameters=dict(min_silence_duration_ms=500),
+         **({"initial_prompt": initial_prompt} if initial_prompt else {}),
++        **({"language": language} if language else {}),
+     )
+ 
+     logger.info(
+@@ -181,6 +187,8 @@ def create(
+             idx += 1
+ 
+     sub = "\n".join(lines) + "\n"
++    if romanize_hinglish:
++        sub = _romanize_hinglish(sub)
+     if not lines:
+         logger.warning("transcription produced no subtitle cues")
+         return
+@@ -189,6 +197,19 @@ def create(
+         logger.info(f"subtitle file created: {subtitle_file}")
+ 
+ 
++def _romanize_hinglish(srt_text: str) -> str:
++    """Devanagari -> Roman-script Hinglish; timings untouched. No-op if not installed."""
++    try:
++        from hinglish_captions.srt import romanize_srt_text
++    except ImportError:
++        logger.warning(
++            "romanize_hinglish is on but hinglish-captions is not installed; "
++            "run: pip install hinglish-captions"
++        )
++        return srt_text
++    return romanize_srt_text(srt_text)
++
++
+ def transcribe_audio_bytes(audio_bytes: bytes) -> str:
+     """Transcribe in-memory WAV audio and remove every temporary artifact."""
+     if not isinstance(audio_bytes, bytes) or not audio_bytes:
+diff --git a/config.example.toml b/config.example.toml
+index ddd2966..1bc1c98 100644
+--- a/config.example.toml
++++ b/config.example.toml
+@@ -883,6 +883,13 @@ compute_type = "int8"
+ # (brand names, technical terms). Passed as initial_prompt to transcribe().
+ # Leave empty to disable.
+ # initial_prompt = ""
++# Optional language code (e.g. "hi") instead of auto-detection. For Hindi-English
++# (Hinglish) speech, a Hinglish fine-tune works better than large-v3, e.g.
++# model_size = "Hub84/faster-whisper-hinglish-prime" with language = "hi".
++# language = ""
++# Rewrite Devanagari output as Roman-script Hinglish ("ekdam fresh hai"), so it
++# matches Roman-script video scripts. Requires: pip install hinglish-captions
++# romanize_hinglish = false
+ 
+ # =============================================================================
+ # Material Request Proxy / 素材请求代理

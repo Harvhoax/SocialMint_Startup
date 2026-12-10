@@ -1,7 +1,7 @@
 """hinglish-captions: Hindi-English (Hinglish) speech to styled SRT/ASS captions.
 
-Standalone on purpose: no imports from mintflow. This package will be split into its own
-public repository (MIT) once the API settles.
+Standalone: no dependencies for the text tools; `pip install hinglish-captions[transcribe]`
+adds speech-to-text via faster-whisper. MIT licensed.
 """
 
 from hinglish_captions.captions import CaptionLine, CaptionStyle, group_words, to_ass, to_srt
