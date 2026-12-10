@@ -15,13 +15,20 @@ mintflow initdb
 
 Requires FFmpeg on PATH. Development uses SQLite; `docker-compose.yml` adds Postgres later.
 
-## Week 1 usage
+## Usage
 
 ```powershell
 mintflow ingest "D:\Footage\cafe-visit-1" --client socialmint --label "Cafe visit 1" --consent
-uvicorn mintflow.api:app --reload    # http://127.0.0.1:8000/docs
+mintflow analyze --shoot 1            # shot detection + quality scores + thumbnails
+uvicorn mintflow.api:app --reload    # shot browser at http://127.0.0.1:8000
+mintflow eval-shots                   # precision/recall vs your Keep/Drop clicks
 pytest
 ```
+
+Shot analysis (Week 2) is deterministic: PySceneDetect finds cuts, then each take is split
+into runs of good or bad frames (blur, shake, dark, blown-out) using OpenCV metrics.
+Thresholds live in `src/mintflow/media/segment.py` (`Thresholds`) and are calibrated
+from editor Keep/Drop labels. Schema changes go through Alembic (`migrations/`).
 
 ## Layout
 

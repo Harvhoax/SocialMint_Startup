@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Shoots</h2>
+{% if not shoots %}
+<p>No shoots yet. Run <code>mintflow ingest &lt;folder&gt; --client &lt;slug&gt; --label "..."</code>.</p>
+{% else %}
+<table>
+  <tr><th>ID</th><th>Client</th><th>Label</th><th>Files</th><th>Consent</th></tr>
+  {% for sh in shoots %}
+  <tr>
+    <td>{{ sh.id }}</td><td>{{ sh.client.name }}</td>
+    <td><a href="/shoots/{{ sh.id }}">{{ sh.label }}</a></td>
+    <td>{{ sh.assets|length }}</td>
+    <td>{{ "yes" if sh.consent_on_file else "NO" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

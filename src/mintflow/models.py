@@ -58,6 +58,36 @@ class Asset(Base):
     probe: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     shoot: Mapped[Shoot] = relationship(back_populates="assets")
+    shots: Mapped[list["Shot"]] = relationship(
+        back_populates="asset", order_by="Shot.start_s", cascade="all, delete-orphan"
+    )
+
+
+class Shot(Base):
+    """A segment of one asset with quality scores. Usable or not, with the reason."""
+
+    __tablename__ = "shots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    start_s: Mapped[float] = mapped_column(Float)
+    end_s: Mapped[float] = mapped_column(Float)
+    sharpness: Mapped[float] = mapped_column(Float)
+    exposure: Mapped[float] = mapped_column(Float)
+    clipped: Mapped[float] = mapped_column(Float)
+    shake: Mapped[float] = mapped_column(Float)
+    motion: Mapped[float] = mapped_column(Float)
+    loudness: Mapped[float | None] = mapped_column(Float)
+    score: Mapped[float] = mapped_column(Float)
+    usable: Mapped[bool] = mapped_column(Boolean)
+    reject_reason: Mapped[str | None] = mapped_column(String(80))
+    thumb_path: Mapped[str | None] = mapped_column(String(800))
+    editor_keep: Mapped[bool | None] = mapped_column(Boolean)  # human label: training signal
+    analyzer_version: Mapped[str] = mapped_column(String(20))
+    asset: Mapped[Asset] = relationship(back_populates="shots")
+
+    @property
+    def duration_s(self) -> float:
+        return self.end_s - self.start_s
 
 
 class Reel(Base):

@@ -1,0 +1,16 @@
+<div class="shot {{ '' if shot.usable else 'bad' }} {{ 'keep' if shot.editor_keep == true else ('drop' if shot.editor_keep == false else '') }}" id="shot-{{ shot.id }}">
+  {% set thumb = media_url(shot.thumb_path) %}
+  {% set proxy = media_url(asset.proxy_path) %}
+  {% if thumb %}
+  <img src="{{ thumb }}" alt="Shot at {{ shot.start_s }}s" loading="lazy"
+       onclick="this.outerHTML='<video src=&quot;{{ proxy }}#t={{ shot.start_s }},{{ shot.end_s }}&quot; controls autoplay muted></video>'">
+  {% endif %}
+  <div class="meta">
+    {{ "%.1f"|format(shot.start_s) }}–{{ "%.1f"|format(shot.end_s) }}s &middot; score {{ "%.2f"|format(shot.score) }}
+    {% if shot.usable %}<span class="tag ok">usable</span>{% else %}<span class="tag no">{{ shot.reject_reason }}</span>{% endif %}
+  </div>
+  <div class="meta">sharp {{ shot.sharpness|round|int }} &middot; shake {{ "%.3f"|format(shot.shake) }} &middot; expo {{ "%.2f"|format(shot.exposure) }}{% if shot.loudness is not none %} &middot; {{ shot.loudness }} dB{% endif %}</div>
+  <button hx-post="/shots/{{ shot.id }}/label/keep" hx-target="#shot-{{ shot.id }}" hx-swap="outerHTML">Keep</button>
+  <button hx-post="/shots/{{ shot.id }}/label/drop" hx-target="#shot-{{ shot.id }}" hx-swap="outerHTML">Drop</button>
+  {% if shot.editor_keep is not none %}<button hx-post="/shots/{{ shot.id }}/label/clear" hx-target="#shot-{{ shot.id }}" hx-swap="outerHTML">Clear</button>{% endif %}
+</div>

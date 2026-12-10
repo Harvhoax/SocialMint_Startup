@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ shoot.label }} · MintFlow{% endblock %}
+{% block content %}
+<h2>{{ shoot.label }}</h2>
+<p>
+  {% if only_usable %}<a href="?">Show all shots</a>{% else %}<a href="?only_usable=true">Show usable only</a>{% endif %}
+  &middot; Click a thumbnail to play the shot. Keep/Drop labels train the analyzer.
+</p>
+{% for asset in assets %}
+  <h3>{{ asset.original_name }}
+    <small class="meta">{{ "%.1f"|format(asset.duration_s or 0) }}s &middot; {{ asset.width }}×{{ asset.height }}
+    &middot; {{ asset.shots|selectattr("usable")|list|length }}/{{ asset.shots|length }} usable</small></h3>
+  {% if not asset.shots %}<p class="meta">Not analyzed yet: <code>mintflow analyze --shoot {{ shoot.id }}</code></p>{% endif %}
+  <div class="grid">
+    {% for shot in asset.shots if (shot.usable or not only_usable) %}
+      {% include "_shot.html" %}
+    {% endfor %}
+  </div>
+{% endfor %}
+{% endblock %}
