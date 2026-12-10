@@ -110,7 +110,20 @@ def create_drafts(session: Session, shoot: Shoot, settings: Settings, req: PlanR
         outputs.append(DraftOutput(label, strategy, result.video, xml, result.duration_s,
                                    result.seconds, rec.checks))
 
+    _preflight(session, reel)
     reel.transition(ReelState.DRAFTED, actor="system",
                     reason=f"{len(outputs)} variants rendered")
     session.flush()
     return reel, outputs
+
+
+def _preflight(session: Session, reel: Reel) -> None:
+    """Score every variant; a scoring failure never blocks the drafts themselves."""
+    from mintflow.preflight import score_plan, train, training_rows
+
+    model = train(training_rows(session))
+    for rec in session.scalars(select(EditPlanRecord).where(EditPlanRecord.reel_id == reel.id)):
+        try:
+            score_plan(session, rec, model)
+        except (ValueError, OSError) as exc:
+            print(f"pre-flight skipped for plan {rec.id}: {exc}")

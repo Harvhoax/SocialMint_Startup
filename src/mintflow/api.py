@@ -98,9 +98,16 @@ def reel_page(request: Request, reel_id: int, s: Session = Depends(db)):
     quotes = {q.revision_request_id: q for q in s.scalars(
         select(Quote).where(Quote.reel_id == reel_id))}
     blocked = any(c["level"] == "error" for d in drafts for c in (d.edit_plan.checks or []))
+    from mintflow.preflight import latest as latest_pf
+    from mintflow.preflight import pick
+
+    pf = {d.edit_plan_id: latest_pf(s, d.edit_plan_id) for d in drafts}
+    best_variant = pick({d.edit_plan.variant: pf[d.edit_plan_id] for d in drafts
+                         if pf[d.edit_plan_id] is not None})
     return templates.TemplateResponse(request, "reel.html", {
         "reel": reel, "drafts": drafts, "revisions": revisions, "messages": messages,
         "client": reel.shoot.client, "quotes": quotes, "blocked": blocked, "posts": posts,
+        "pf": pf, "best_variant": best_variant,
         "contract": active_contract(s, reel.shoot.client)})
 
 

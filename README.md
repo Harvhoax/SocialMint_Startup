@@ -196,6 +196,25 @@ mintflow schedule --reel R --caption "..."   # no --at: uses the planned post ti
   live), and posts likely to miss their time are flagged ("not drafted and due within 2 days").
 - `campaign-approve` records the client's sign-off on the plan; `slot-skip` drops a post.
 
+## Pre-flight score (Week 12)
+
+Every new draft is scored before anyone sends it, and the reel page marks "our pick".
+
+```powershell
+mintflow preflight --reel 12        # score A/B/C again and show the reasons
+mintflow preflight-model            # how much it has learned, and whether it is trusted
+```
+
+- **Rules of thumb** (always): measured from the rendered video and plan: how soon
+  something changes, movement, sharpness and brightness in the first second, colour,
+  length, pacing, words on screen early, an offer code. Each rule shows its points and
+  reason. A checklist, not a prediction.
+- **Learned model** (when earned): ridge regression on the same measurements, trained on
+  published reels' saves + shares per 1,000 reach. Used only from 12 reels with results
+  and when leave-one-out testing ranks unseen reels with ρ ≥ 0.3; otherwise the page says
+  so. CPU only (OpenCV + NumPy): no PyTorch download, no paid API.
+- The client still chooses. The pick helps the editor decide what to fix or lead with.
+
 ## Layout
 
 - `src/mintflow/editplan.py` - edit plan schema (AI output, renderer input)

@@ -23,6 +23,12 @@
     <video src="{{ media_url(d.video_path) }}" controls preload="metadata"></video>
     <div class="meta"><b>{{ d.edit_plan.variant }}</b> &middot; {{ d.edit_plan.strategy }} &middot; {{ "%.1f"|format(d.duration_s) }}s &middot; {{ d.edit_plan.plan.clips|length }} clips
       {% if reel.approved_plan_id == d.edit_plan_id %}<span class="tag ok">approved</span>{% endif %}</div>
+    {% set sc = pf.get(d.edit_plan_id) %}
+    {% if sc %}
+    <div class="meta"><b>Pre-flight {{ "%.0f"|format(sc.rules_score) }}/100</b>{% if sc.model_score is not none %} &middot; model {{ "%.1f"|format(sc.model_score) }}{% endif %}
+      {% if best_variant == d.edit_plan.variant %}<span class="tag ok">our pick</span>{% endif %}
+      <details><summary>why</summary>{% for x in sc.reasons %}<div>{{ "%+d"|format(x.points) }} {{ x.why }}</div>{% endfor %}<div><i>{{ sc.model_note }}</i></div></details></div>
+    {% endif %}
     {% if d.edit_plan.checks is not none %}
     <div class="meta">{% for c in d.edit_plan.checks %}<div><span class="tag {{ 'no' if c.level == 'error' else '' }}">{{ 'block' if c.level == 'error' else 'warn' }}</span> {{ c.message }}</div>{% else %}<span class="tag ok">brand ok</span>{% endfor %}</div>
     {% endif %}

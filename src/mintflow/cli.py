@@ -1134,5 +1134,49 @@ def campaign_ics(
     typer.echo(f"Written {out}: import it into the team calendar")
 
 
+@app.command()
+def preflight(reel: int = typer.Option(..., help="Reel id")) -> None:
+    """Score a reel's variants (first seconds, pacing, words, offer) and explain each."""
+    from mintflow.approvals import latest_drafts
+    from mintflow.models import EditPlanRecord, Reel
+    from mintflow.preflight import pick, score_plan, train, training_rows
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        r = s.get(Reel, reel)
+        if r is None:
+            raise typer.BadParameter(f"No reel {reel}")
+        model = train(training_rows(s))
+        scores = {d.variant: score_plan(s, s.get(EditPlanRecord, d.plan_id), model)
+                  for d in latest_drafts(s, r)}
+        best = pick(scores)
+        typer.echo(model.note)
+        for v, sc in scores.items():
+            mark = "  <- pick" if v == best else ""
+            ms = f", model {sc.model_score:.1f}" if sc.model_score is not None else ""
+            typer.echo(f"{v}: rules {sc.rules_score:.0f}/100{ms}{mark}")
+            for x in sc.reasons:
+                typer.echo(f"     {x['points']:+d}  {x['why']}")
+        if best is None:
+            typer.echo("No clear pick: the variants score the same")
+
+
+@app.command("preflight-model")
+def preflight_model() -> None:
+    """How much the score has learned from published reels, and whether it is trusted."""
+    from mintflow.preflight import FEATURES, train, training_rows
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        m = train(training_rows(s))
+    typer.echo(m.note)
+    if m.trusted and m.w is not None:
+        typer.echo("Strongest signals (standardised weights):")
+        for k, w in sorted(zip(FEATURES, m.w, strict=True), key=lambda t: -abs(t[1]))[:5]:
+            typer.echo(f"  {k:<18}{w:+.2f}")
+
+
 if __name__ == "__main__":
     app()

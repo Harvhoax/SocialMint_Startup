@@ -460,3 +460,19 @@ class CampaignSlot(Base):
     skipped: Mapped[bool] = mapped_column(Boolean, default=False)
     campaign: Mapped[Campaign] = relationship(back_populates="slots")
     reel: Mapped["Reel | None"] = relationship()
+
+
+class PreflightScore(Base):
+    """Pre-publish score for one rendered variant: features, score and the reasons."""
+
+    __tablename__ = "preflight_scores"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    edit_plan_id: Mapped[int] = mapped_column(ForeignKey("edit_plans.id"), index=True)
+    version: Mapped[str] = mapped_column(String(20))       # feature/rules version
+    features: Mapped[dict] = mapped_column(JSON)
+    rules_score: Mapped[float] = mapped_column(Float)
+    reasons: Mapped[list] = mapped_column(JSON)            # [{"points": +10, "why": "..."}]
+    model_score: Mapped[float | None] = mapped_column(Float)  # only when the model is validated
+    model_note: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    edit_plan: Mapped[EditPlanRecord] = relationship()
