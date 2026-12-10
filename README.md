@@ -146,6 +146,14 @@ cloudflared tunnel --url http://localhost:8001     # free; gives a public https 
 Set `MINTFLOW_PUBLIC_BASE_URL` to that address before printing QR codes. A free quick tunnel's
 address changes each run; a named tunnel on your own domain keeps it fixed.
 
+## Pilot (Week 9)
+
+See [PILOT.md](PILOT.md). In short: `onboard` a cafe, record consent (`consent-add`;
+posting is blocked without footage consent), `log-time` on every reel, run
+`scripts\start_pilot.ps1 -Tunnel`, and read `/pilot` or `mintflow pilot-report --share`
+(baseline vs MintFlow; only cafes with results consent). `mintflow backup` copies the
+database safely and keeps the last 14.
+
 ## Layout
 
 - `src/mintflow/editplan.py` - edit plan schema (AI output, renderer input)

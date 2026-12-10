@@ -86,7 +86,7 @@ def world(tmp_path, video):
     settings = Settings(storage_dir=tmp_path, instagram_tokens={"brew": TOKEN})
     with session_scope(engine) as s:
         client = Client(name="Brew Cafe", slug="brew", instagram_user_id="1784")
-        reel = Reel(shoot=Shoot(client=client, label="v"), title="Opening")
+        reel = Reel(shoot=Shoot(client=client, label="v", consent_on_file=True), title="Opening")
         s.add(reel)
         for st in (ReelState.ANALYZED, ReelState.DRAFTED, ReelState.EDITOR_REVIEW,
                    ReelState.CLIENT_REVIEW):

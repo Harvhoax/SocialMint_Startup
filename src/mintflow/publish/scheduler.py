@@ -114,6 +114,11 @@ def schedule(session: Session, reel: Reel, when: datetime, body: str, settings: 
     if reel.state != ReelState.APPROVED.value:
         raise ValueError(f"Reel is {reel.state}; only approved reels can be scheduled")
     client = reel.shoot.client
+    from mintflow.pilot import has_consent
+
+    if not reel.shoot.consent_on_file and not has_consent(session, client, "footage"):
+        raise ValueError(f"No footage consent on file for {client.name}: record it with "
+                         "mintflow consent-add before posting")
     kit = get_kit(session, client)
     plan_rec, video = approved_video(session, reel)
     offer = next((o.value for o in EditPlan.model_validate(plan_rec.plan).overlays

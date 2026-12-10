@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Pilot · MintFlow{% endblock %}
+{% block content %}
+<h2>Pilot: before vs with MintFlow</h2>
+<p class="meta">{% if share %}Shareable view: only clients with results consent. <a href="/pilot">Show all</a>{% else %}Internal view: all clients. <a href="/pilot?share=true">Shareable view</a>{% endif %}</p>
+<p>Clients: {{ rep.clients|join(", ") or "none" }}{% if rep.excluded %} <span class="meta">(not included, no results consent: {{ rep.excluded|join(", ") }})</span>{% endif %}</p>
+<table>
+<tr><th>Metric</th><th>Before (manual)</th><th>With MintFlow</th><th>Change</th><th>Reels before / with</th></tr>
+{% for m in rep.metrics %}
+{% set good = m.change_pct is not none and ((m.change_pct < 0) == m.lower_is_better) %}
+<tr><td>{{ m.name }}</td><td>{{ m.baseline if m.baseline is not none else "-" }} {{ m.unit if m.baseline is not none else "" }}</td>
+<td>{{ m.pilot if m.pilot is not none else "-" }} {{ m.unit if m.pilot is not none else "" }}</td>
+<td>{% if m.change_pct is not none %}<span class="tag {{ 'ok' if good else 'no' }}">{{ "%+g"|format(m.change_pct) }}%</span>{% else %}-{% endif %}</td>
+<td>{{ m.n_baseline }} / {{ m.n_pilot }}</td></tr>
+{% endfor %}
+</table>
+<p class="meta">Before-numbers come from eval/baseline.csv (reels made by hand). Small samples are early signals, not results.</p>
+<h3>Reels</h3>
+<table><tr><th>Reel</th><th>Client</th><th>State</th><th>Editor h</th><th>Approval h</th><th>Rounds</th><th>Over plan</th><th>Visits</th></tr>
+{% for r in rep.reels %}<tr><td><a href="/reels/{{ r.reel_id }}">{{ r.title }}</a></td><td>{{ r.client }}</td><td>{{ r.state }}</td>
+<td>{{ r.editor_hours if r.editor_hours is not none else "-" }}</td><td>{{ r.approval_hours if r.approval_hours is not none else "-" }}</td>
+<td>{{ r.rounds }}</td><td>{{ r.over_allowance }}</td><td>{{ r.visits }}</td></tr>{% endfor %}
+</table>
+{% endblock %}

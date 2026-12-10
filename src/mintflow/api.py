@@ -193,3 +193,11 @@ def client_report_page(slug: str, request: Request, month: str | None = None,
         raise HTTPException(400, "month must be YYYY-MM") from None
     return templates.TemplateResponse(request, "report.html", {
         "rep": rep, "month_name": f"{calendar.month_name[m]} {y}"})
+
+
+@app.get("/pilot", response_class=HTMLResponse)
+def pilot_page(request: Request, share: bool = False, s: Session = Depends(db)):
+    from mintflow.pilot import pilot_report
+
+    rep = pilot_report(s, Path("eval/baseline.csv"), share)
+    return templates.TemplateResponse(request, "pilot.html", {"rep": rep, "share": share})

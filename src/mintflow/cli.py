@@ -769,5 +769,180 @@ def report(
                    f"{r.visits:>8}{per if per is not None else '-':>8}  {r.title}")
 
 
+@app.command()
+def onboard(
+    client: str = typer.Option(..., help="Short id, e.g. brew-chembur"),
+    name: str = typer.Option(..., help="Business name"),
+    contact: str | None = typer.Option(None, help="Approver's name"),
+    area: str | None = typer.Option(None, help="Area, e.g. Chembur"),
+    kit: Path | None = typer.Option(None, exists=True, dir_okay=False, help="Brand kit JSON"),
+    reels: int | None = typer.Option(None, help="Contract: reels per month"),
+    rounds: int = typer.Option(2, help="Contract: revision rounds per reel"),
+    extra_round: float | None = typer.Option(None, help="Contract: price per extra round"),
+    extra_reel: float | None = typer.Option(None, help="Contract: price per extra reel"),
+) -> None:
+    """Set up a pilot cafe in one go, then print what is still missing."""
+    import json
+
+    from mintflow.brand import BrandKit, get_kit, save_kit
+    from mintflow.models import Contract
+    from mintflow.pilot import CONSENT_KINDS, has_consent
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        c = s.scalar(select(Client).where(Client.slug == client))
+        if c is None:
+            c = Client(name=name, slug=client)
+            s.add(c)
+        c.name, c.contact_name = name, contact or c.contact_name
+        c.area = area or c.area
+        s.flush()
+        if kit:
+            save_kit(s, c, BrandKit.model_validate(json.loads(kit.read_text(encoding="utf-8"))))
+        if reels and extra_round is not None and extra_reel is not None:
+            for old in s.scalars(select(Contract).where(Contract.client_id == c.id)):
+                old.active = False
+            s.add(Contract(client_id=c.id, name="Pilot", reels_per_month=reels,
+                           included_rounds=rounds, extra_round_price=extra_round,
+                           extra_reel_price=extra_reel))
+        s.flush()
+        bk = get_kit(s, c)
+        todo = []
+        if bk is None:
+            todo.append(f"brand kit: mintflow brand-set --client {client} --file kit.json")
+        elif not bk.offer_codes:
+            todo.append("brand kit has no offer_codes (needed for footfall codes)")
+        if not s.scalar(select(Contract).where(Contract.client_id == c.id,
+                                               Contract.active.is_(True))):
+            todo.append("contract: pass --reels --extra-round --extra-reel")
+        for kind in CONSENT_KINDS[:2]:
+            if not has_consent(s, c, kind):
+                todo.append(f"{kind} consent: mintflow consent-add --client {client} "
+                            f"--kind {kind} --by \"Name, Owner\" --document signed.pdf")
+        if not (c.telegram_chat_id or c.whatsapp_number):
+            todo.append(f"approval chat: mintflow link-client --client {client}")
+        if not c.redeem_pin_hash:
+            todo.append(f"staff PIN: mintflow redeem-pin --client {client}")
+        if not c.instagram_user_id:
+            todo.append("Instagram (optional until app review): mintflow ig-connect ...")
+    typer.echo(f"{name} ({client}) saved.")
+    typer.echo("Still to do:\n  - " + "\n  - ".join(todo) if todo else "Ready for the pilot.")
+
+
+@app.command("consent-add")
+def consent_add(
+    client: str = typer.Option(..., help="Client slug"),
+    kind: str = typer.Option(..., help="footage | results | people"),
+    by: str = typer.Option(..., help="Who signed, e.g. 'Asha Rao, Owner'"),
+    document: Path | None = typer.Option(None, exists=True, dir_okay=False,
+                                         help="Signed form (copied into storage)"),
+    notes: str | None = typer.Option(None),
+) -> None:
+    """Record written consent. Posting needs footage consent; shared reports need results."""
+    import shutil
+
+    from mintflow.models import Consent
+    from mintflow.pilot import CONSENT_KINDS
+
+    if kind not in CONSENT_KINDS:
+        raise typer.BadParameter(f"kind must be one of {', '.join(CONSENT_KINDS)}")
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        c = _client(s, client)
+        doc = None
+        if document:
+            dst = settings.storage_dir / f"client-{c.id}" / "consent" / document.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(document, dst)
+            doc = str(dst)
+        s.add(Consent(client_id=c.id, kind=kind, granted_by=by, document=doc, notes=notes))
+    typer.echo(f"{kind} consent recorded for {client}" + ("" if doc else
+               " (no signed document attached: add one before the pilot report is shared)"))
+
+
+@app.command("consent-revoke")
+def consent_revoke(client: str = typer.Option(...), kind: str = typer.Option(...)) -> None:
+    """Withdraw consent (kept for the record, marked revoked)."""
+    from datetime import UTC, datetime
+
+    from mintflow.models import Consent
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        c = _client(s, client)
+        rows = s.scalars(select(Consent).where(Consent.client_id == c.id, Consent.kind == kind,
+                                               Consent.revoked_at.is_(None))).all()
+        for r in rows:
+            r.revoked_at = datetime.now(UTC)
+    typer.echo(f"Revoked {len(rows)} {kind} consent(s) for {client}")
+
+
+@app.command("log-time")
+def log_time(
+    reel: int = typer.Option(..., help="Reel id"),
+    minutes: float = typer.Option(..., min=1, max=24 * 60),
+    activity: str = typer.Option("edit", help="shoot | edit | review | revision | admin"),
+    who: str = typer.Option("editor"),
+    note: str | None = typer.Option(None),
+) -> None:
+    """Log time spent on a reel (the 'hours per reel' pilot number)."""
+    from mintflow.models import Reel, WorkLog
+
+    if activity not in ("shoot", "edit", "review", "revision", "admin"):
+        raise typer.BadParameter("activity must be shoot, edit, review, revision or admin")
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        if s.get(Reel, reel) is None:
+            raise typer.BadParameter(f"No reel {reel}")
+        s.add(WorkLog(reel_id=reel, actor=who, activity=activity, minutes=minutes, note=note))
+    typer.echo(f"Logged {minutes:g} min {activity} on reel {reel}")
+
+
+@app.command("pilot-report")
+def pilot_report_cmd(
+    baseline: Path = typer.Option(Path("eval/baseline.csv"), help="Manual-process numbers"),
+    share: bool = typer.Option(False, help="Only clients with results consent"),
+    out: Path | None = typer.Option(None, help="Write Markdown here"),
+) -> None:
+    """Baseline vs MintFlow: hours, approval turnaround, revision rounds, visits."""
+    from mintflow.pilot import pilot_report, to_markdown
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        md = to_markdown(pilot_report(s, baseline, share))
+    if out:
+        out.write_text(md, encoding="utf-8")
+        typer.echo(f"Written {out}")
+    typer.echo(md)
+
+
+@app.command()
+def backup(keep: int = typer.Option(14, help="How many backups to keep")) -> None:
+    """Copy the database safely while the app runs (SQLite). Footage is not copied."""
+    import sqlite3
+    from datetime import datetime
+
+    settings = get_settings()
+    url = settings.database_url
+    if not url.startswith("sqlite:///"):
+        raise typer.BadParameter("For Postgres use pg_dump")
+    src = Path(url.removeprefix("sqlite:///"))
+    dst_dir = src.parent / "backups"
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    dst = dst_dir / f"mintflow-{datetime.now():%Y%m%d-%H%M%S}.db"
+    with sqlite3.connect(src) as a, sqlite3.connect(dst) as b:
+        a.backup(b)
+    old = sorted(dst_dir.glob("mintflow-*.db"))[:-keep]
+    for f in old:
+        f.unlink()
+    typer.echo(f"Backup: {dst} ({dst.stat().st_size / 1e6:.1f} MB); removed {len(old)} old")
+
+
 if __name__ == "__main__":
     app()

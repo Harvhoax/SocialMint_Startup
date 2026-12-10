@@ -374,3 +374,36 @@ class Click(Base):
     link_id: Mapped[int] = mapped_column(ForeignKey("short_links.id"), index=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     device: Mapped[str] = mapped_column(String(10))  # mobile | desktop | bot
+
+
+class Consent(Base):
+    """Written permission on file. Kinds:
+    footage  - film at the premises and use the footage in the client's content
+    results  - use the client's numbers (visits, turnaround) in SocialMint's pitch or reports
+    people   - identifiable staff or customers appear; their consent forms are filed
+    """
+
+    __tablename__ = "consents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    granted_by: Mapped[str] = mapped_column(String(120))      # name and role, not contact info
+    document: Mapped[str | None] = mapped_column(String(800))  # path to the signed form
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(Text)
+    client: Mapped[Client] = relationship()
+
+
+class WorkLog(Base):
+    """Minutes a person spent on a reel: the 'hours per reel' pilot metric."""
+
+    __tablename__ = "work_logs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reel_id: Mapped[int] = mapped_column(ForeignKey("reels.id"), index=True)
+    actor: Mapped[str] = mapped_column(String(120))
+    activity: Mapped[str] = mapped_column(String(20))  # shoot|edit|review|revision|admin
+    minutes: Mapped[float] = mapped_column(Float)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    note: Mapped[str | None] = mapped_column(String(300))
+    reel: Mapped[Reel] = relationship()
