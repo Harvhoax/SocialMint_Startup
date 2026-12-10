@@ -1,7 +1,7 @@
 # Upstream contribution: Hinglish subtitles for MoneyPrinterTurbo
 
-Status: **drafted, not submitted.** Nothing here has been posted to GitHub. Submitting needs
-a GitHub account decision from SocialMint (see "To submit").
+Status: **issue opened** 10 Dec 2026: https://github.com/harry0703/MoneyPrinterTurbo/issues/1901
+(by Harvhoax). Waiting for a maintainer reply before the pull request.
 
 Target: [harry0703/MoneyPrinterTurbo](https://github.com/harry0703/MoneyPrinterTurbo)
 (about 149k stars, MIT, default branch `main`, last push 9 Dec 2026). Its subtitle step
@@ -61,5 +61,5 @@ maintainer to agree before sending the pull request.
 1. Done: the library is public under the `socialmint-studio` organisation. The issue and PR
    are opened by a member's account; mention the organisation in the text.
 2. Publish it on PyPI (free; needs a PyPI account).
-3. Open the issue above; wait for a reply.
+3. Done: issue #1901 opened. Wait for a reply.
 4. Fork, apply the patch, run the tests, add a test, open the PR, and link the issue.
