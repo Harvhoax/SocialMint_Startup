@@ -1,0 +1,111 @@
+"""Core data model (Phase 1 subset of plan section 2.3)."""
+
+from datetime import UTC, datetime
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from mintflow.lifecycle import ReelState, check_transition
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Client(Base):
+    __tablename__ = "clients"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(80), unique=True)
+    area: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    shoots: Mapped[list["Shoot"]] = relationship(back_populates="client")
+
+
+class Shoot(Base):
+    __tablename__ = "shoots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"))
+    label: Mapped[str] = mapped_column(String(200))
+    shot_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consent_on_file: Mapped[bool] = mapped_column(Boolean, default=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    client: Mapped[Client] = relationship(back_populates="shoots")
+    assets: Mapped[list["Asset"]] = relationship(back_populates="shoot")
+
+
+class Asset(Base):
+    """One raw file from a shoot. Originals are never modified."""
+
+    __tablename__ = "assets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shoot_id: Mapped[int] = mapped_column(ForeignKey("shoots.id"))
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    original_name: Mapped[str] = mapped_column(String(400))
+    original_path: Mapped[str] = mapped_column(String(800))
+    proxy_path: Mapped[str | None] = mapped_column(String(800))
+    audio_path: Mapped[str | None] = mapped_column(String(800))
+    duration_s: Mapped[float | None] = mapped_column(Float)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    fps: Mapped[float | None] = mapped_column(Float)
+    has_audio: Mapped[bool] = mapped_column(Boolean, default=False)
+    probe: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    shoot: Mapped[Shoot] = relationship(back_populates="assets")
+
+
+class Reel(Base):
+    __tablename__ = "reels"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shoot_id: Mapped[int] = mapped_column(ForeignKey("shoots.id"))
+    title: Mapped[str] = mapped_column(String(200))
+    state: Mapped[str] = mapped_column(String(32), default=ReelState.INGESTED.value)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    shoot: Mapped[Shoot] = relationship()
+    events: Mapped[list["ReelEvent"]] = relationship(
+        back_populates="reel", order_by="ReelEvent.id"
+    )
+
+    def __init__(self, **kwargs: object) -> None:
+        kwargs.setdefault("state", ReelState.INGESTED.value)
+        super().__init__(**kwargs)
+
+    def transition(self, target: ReelState, actor: str, reason: str | None = None) -> "ReelEvent":
+        current = ReelState(self.state)
+        check_transition(current, target)
+        event = ReelEvent(
+            from_state=current.value, to_state=target.value, actor=actor, reason=reason
+        )
+        self.state = target.value
+        self.events.append(event)
+        return event
+
+
+class ReelEvent(Base):
+    """Audit log of state changes: the source of turnaround and revision metrics."""
+
+    __tablename__ = "reel_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reel_id: Mapped[int] = mapped_column(ForeignKey("reels.id"))
+    from_state: Mapped[str] = mapped_column(String(32))
+    to_state: Mapped[str] = mapped_column(String(32))
+    actor: Mapped[str] = mapped_column(String(120))
+    reason: Mapped[str | None] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reel: Mapped[Reel] = relationship(back_populates="events")
+
+
+class EditPlanRecord(Base):
+    __tablename__ = "edit_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reel_id: Mapped[int] = mapped_column(ForeignKey("reels.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    plan: Mapped[dict] = mapped_column(JSON)
+    author: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

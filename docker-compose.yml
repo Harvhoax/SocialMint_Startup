@@ -1,0 +1,13 @@
+# Optional for Week 1: development runs on SQLite with no containers.
+# Use this once Docker Desktop (free for small businesses) or Podman is installed.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: mintflow
+      POSTGRES_PASSWORD: mintflow
+      POSTGRES_DB: mintflow
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+volumes:
+  pgdata:
