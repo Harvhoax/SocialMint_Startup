@@ -1,0 +1,12 @@
+{
+  "font": "Poppins",
+  "size": 72,
+  "primary": "#FFFFFF",
+  "highlight": "#FFD400",
+  "outline": "#000000",
+  "outline_px": 5,
+  "bold": true,
+  "uppercase": false,
+  "margin_v": 420,
+  "karaoke": true
+}

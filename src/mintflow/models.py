@@ -2,7 +2,17 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from mintflow.lifecycle import ReelState, check_transition
@@ -88,6 +98,21 @@ class Shot(Base):
     @property
     def duration_s(self) -> float:
         return self.end_s - self.start_s
+
+
+class TranscriptRecord(Base):
+    """Word-timed transcript of one asset by one model. Several models per asset in bake-offs."""
+
+    __tablename__ = "transcripts"
+    __table_args__ = (UniqueConstraint("asset_id", "model", name="uq_transcript_asset_model"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    model: Mapped[str] = mapped_column(String(120))
+    language: Mapped[str | None] = mapped_column(String(12))
+    data: Mapped[dict] = mapped_column(JSON)  # hinglish_captions.Transcript.to_dict()
+    seconds_taken: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    asset: Mapped[Asset] = relationship()
 
 
 class Reel(Base):

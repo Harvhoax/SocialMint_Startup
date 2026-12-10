@@ -22,8 +22,23 @@ mintflow ingest "D:\Footage\cafe-visit-1" --client socialmint --label "Cafe visi
 mintflow analyze --shoot 1            # shot detection + quality scores + thumbnails
 uvicorn mintflow.api:app --reload    # shot browser at http://127.0.0.1:8000
 mintflow eval-shots                   # precision/recall vs your Keep/Drop clicks
+mintflow transcribe --shoot 1 --model hinglish-prime --glossary eval\glossary.example.json
+mintflow bakeoff --models whisper-small,hinglish-prime
+mintflow captions --asset 1 --model hinglish-prime --style eval\caption_style.example.json --burn
 pytest
 ```
+
+GPU (optional): `uv pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"`. Without them
+transcription runs on CPU automatically.
+
+`src/hinglish_captions/` is a standalone library (no MintFlow imports): transcription,
+Devanagari romanisation, client glossary, caption grouping, SRT/ASS writers and Hinglish WER.
+It will move to its own public repo.
+
+## Approval channel
+
+WhatsApp Cloud API is the target (per-message fees accepted). Until it is verified and
+billed, approvals run on the Telegram Bot API (free) behind the same channel interface (Week 5).
 
 Shot analysis (Week 2) is deterministic: PySceneDetect finds cuts, then each take is split
 into runs of good or bad frames (blur, shake, dark, blown-out) using OpenCV metrics.

@@ -20,6 +20,11 @@ Every dependency, tool and model MintFlow uses, with its licence and cost. Check
 | PySceneDetect | scene cuts | BSD-3 | Free | |
 | Docker Desktop (optional) | containers | Proprietary | Free if <250 staff and <$10M revenue | Podman is a free alternative |
 
-Planned (not yet added): librosa (ISC), faster-whisper (MIT), Hinglish Whisper fine-tunes (check each model card), Ollama (MIT) + Qwen (Apache 2.0, check size) or Gemma (Gemma terms), pysubs2 (MIT), qrcode (BSD).
+| faster-whisper | transcription | MIT | Free | Uses CTranslate2 (MIT); no PyTorch |
+| Whisper small/medium weights (Systran CT2 builds) | baseline STT | MIT | Free | Downloaded from Hugging Face on first use |
+| Oriserve Whisper-Hindi2Hinglish-Prime (Hub84 CT2 build) | Hinglish STT | Apache 2.0 | Free | Community conversion; re-check card before commercial launch |
+| nvidia-cublas-cu12, nvidia-cudnn-cu12 | GPU runtime | NVIDIA EULA (free redistribution in apps) | Free | Optional; CPU works without them |
+
+Planned (not yet added): librosa (ISC), Ollama (MIT) + Qwen (Apache 2.0, check size) or Gemma (Gemma terms), pysubs2 (MIT), qrcode (BSD).
 
 Avoided: Remotion (paid company licence), Postiz as a dependency (AGPL), unofficial WhatsApp libraries (break WhatsApp terms).

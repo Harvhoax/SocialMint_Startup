@@ -106,5 +106,91 @@ def eval_shots(
                f"reject_precision {result.reject_precision}")
 
 
+@app.command()
+def transcribe(
+    shoot: int = typer.Option(..., help="Shoot id"),
+    model: str = typer.Option("hinglish-prime", help="Candidate name or faster-whisper model id"),
+    glossary: Path | None = typer.Option(None, exists=True, dir_okay=False,
+                                         help="Client glossary JSON"),
+    device: str = typer.Option("auto", help="auto | cuda | cpu"),
+    language: str = typer.Option("hi", help="Language hint; 'auto' to detect"),
+) -> None:
+    """Transcribe every asset with audio in a shoot (word timestamps, romanised Hinglish)."""
+    from hinglish_captions import Glossary
+    from hinglish_captions.transcribe import TranscribeOptions, Transcriber
+    from mintflow.speech import transcribe_asset
+
+    engine = make_engine()
+    migrate(engine)
+    opts = TranscribeOptions(language=None if language == "auto" else language, device=device)
+    typer.echo(f"Loading {model} (first run downloads weights from Hugging Face)...")
+    tr = Transcriber(model, opts)
+    typer.echo(f"Running on {tr.device}")
+    gl = Glossary.load(glossary) if glossary else None
+    with session_scope(engine) as s:
+        for a in s.scalars(select(Asset).where(Asset.shoot_id == shoot)).all():
+            rec = transcribe_asset(s, a, tr, gl)
+            if rec is None:
+                typer.echo(f"  {a.original_name}: no audio, skipped")
+                continue
+            words = len(rec.data["words"])
+            typer.echo(f"  {a.original_name}: {words} words in {rec.seconds_taken}s")
+
+
+@app.command()
+def bakeoff(
+    models: str = typer.Option(..., help="Comma-separated model names already run"),
+    references: Path = typer.Option(Path("eval/transcripts"), file_okay=False),
+) -> None:
+    """Rank transcription models by word error rate on hand-typed references."""
+    from mintflow.speech import bakeoff as run_bakeoff
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        rows = run_bakeoff(s, [m.strip() for m in models.split(",")], references)
+    if not rows:
+        typer.echo(f"No matches. Put references in {references}/<sha12>.txt and run transcribe.")
+        raise typer.Exit(1)
+    typer.echo(f"{'model':<22}{'assets':>7}{'words':>7}{'WER':>8}{'loose':>8}{'RTF':>7}")
+    for r in rows:
+        rtf = f"{r.realtime_factor:.2f}" if r.realtime_factor is not None else "-"
+        typer.echo(f"{r.model:<22}{r.assets:>7}{r.ref_words:>7}{r.wer_strict:>8.1%}"
+                   f"{r.wer_loose:>8.1%}{rtf:>7}")
+
+
+@app.command()
+def captions(
+    asset: int = typer.Option(..., help="Asset id"),
+    model: str = typer.Option("hinglish-prime"),
+    style: Path | None = typer.Option(None, exists=True, dir_okay=False,
+                                      help="Caption style JSON (brand kit)"),
+    burn: bool = typer.Option(False, help="Also burn captions onto the proxy for review"),
+) -> None:
+    """Write SRT + ASS captions for an asset; optionally burn a preview MP4."""
+    from hinglish_captions import Transcript
+    from mintflow.models import TranscriptRecord
+    from mintflow.speech import burn_preview, load_style, write_captions
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        rec = s.scalar(select(TranscriptRecord).where(
+            TranscriptRecord.asset_id == asset, TranscriptRecord.model == model))
+        if rec is None:
+            raise typer.BadParameter(f"No {model} transcript for asset {asset}; run transcribe")
+        a = rec.asset
+        out_dir = Path(a.original_path).parent.parent / "captions"
+        stem = f"{a.sha256[:12]}_{model}"
+        srt, ass = write_captions(Transcript.from_dict(rec.data), out_dir, stem, load_style(style))
+        typer.echo(f"Wrote {srt}\nWrote {ass}")
+        if burn:
+            if not a.proxy_path:
+                raise typer.BadParameter("Asset has no proxy")
+            out = burn_preview(Path(a.proxy_path), ass, out_dir / f"{stem}_preview.mp4", settings)
+            typer.echo(f"Preview {out}")
+
+
 if __name__ == "__main__":
     app()
