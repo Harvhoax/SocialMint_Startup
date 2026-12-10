@@ -91,13 +91,20 @@ def reel_page(request: Request, reel_id: int, s: Session = Depends(db)):
                           .order_by(RevisionRequest.round.desc())).all()
     messages = s.scalars(select(Message).where(Message.reel_id == reel_id)
                          .order_by(Message.id.desc()).limit(30)).all()
+    from mintflow.meter import active_contract
+    from mintflow.models import Quote
+
+    quotes = {q.revision_request_id: q for q in s.scalars(
+        select(Quote).where(Quote.reel_id == reel_id))}
+    blocked = any(c["level"] == "error" for d in drafts for c in (d.edit_plan.checks or []))
     return templates.TemplateResponse(request, "reel.html", {
         "reel": reel, "drafts": drafts, "revisions": revisions, "messages": messages,
-        "client": reel.shoot.client})
+        "client": reel.shoot.client, "quotes": quotes, "blocked": blocked,
+        "contract": active_contract(s, reel.shoot.client)})
 
 
 @app.post("/reels/{reel_id}/send")
-def reel_send(reel_id: int, s: Session = Depends(db)):
+def reel_send(reel_id: int, force: bool = False, s: Session = Depends(db)):
     from mintflow.approvals import get_channel, send_for_review
 
     reel = s.get(Reel, reel_id)
@@ -105,7 +112,7 @@ def reel_send(reel_id: int, s: Session = Depends(db)):
         raise HTTPException(404, "Reel not found")
     try:
         send_for_review(s, reel, get_channel(settings, reel.shoot.client.approval_channel),
-                        actor="editor:web")
+                        actor="editor:web", force=force)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(400, str(exc)) from None
     return RedirectResponse(f"/reels/{reel_id}", status_code=303)

@@ -14,10 +14,12 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from mintflow.brand import blocking
 from mintflow.channels.base import Channel, DraftRef, InboundEvent
 from mintflow.config import Settings
 from mintflow.feedback import parse_feedback
 from mintflow.lifecycle import ReelState
+from mintflow.meter import classify
 from mintflow.models import (
     Client,
     Draft,
@@ -84,8 +86,26 @@ def log(session: Session, channel: str, direction: str, kind: str, client: Clien
                         external_id=external_id))
 
 
-def send_for_review(session: Session, reel: Reel, channel: Channel, actor: str) -> int:
+class BrandCheckFailed(ValueError):
+    """A draft breaks the client's brand kit; fix it or send with force."""
+
+
+def failing_checks(session: Session, reel: Reel) -> dict[str, list[str]]:
+    out = {}
+    for d in latest_drafts(session, reel):
+        errs = blocking(session.get(EditPlanRecord, d.plan_id).checks)
+        if errs:
+            out[d.variant] = errs
+    return out
+
+
+def send_for_review(session: Session, reel: Reel, channel: Channel, actor: str,
+                    force: bool = False) -> int:
     client = reel.shoot.client
+    failing = failing_checks(session, reel)
+    if failing and not force:
+        lines = [f"{v}: {e}" for v, errs in failing.items() for e in errs]
+        raise BrandCheckFailed("Brand check failed:\n  " + "\n  ".join(lines))
     chat = client_chat_id(client)
     if not chat:
         raise ValueError(f"{client.name} has no {client.approval_channel} contact linked yet")
@@ -97,6 +117,9 @@ def send_for_review(session: Session, reel: Reel, channel: Channel, actor: str) 
     drafts = latest_drafts(session, reel)
     if not drafts:
         raise ValueError("No rendered drafts to send")
+    if failing:
+        reel.events.append(ReelEvent(from_state=reel.state, to_state=reel.state, actor=actor,
+                                     reason=f"sent despite brand check: {sorted(failing)}"))
     ids = channel.send_review(chat, reel.id, reel.title, drafts)
     reel.transition(ReelState.CLIENT_REVIEW, actor, f"sent {len(drafts)} options via "
                                                     f"{channel.name}")
@@ -254,8 +277,14 @@ def handle_event(session: Session, ev: InboundEvent, channel: Channel, settings:
         req.media_path = media_path or req.media_path
         req.tasks = [*req.tasks, *[t.model_dump() for t in parsed.tasks]]
         req.parser, req.status = parsed.parser, "pending"
+        session.flush()
+        classify(session, req)
+        note = ""
+        if req.scope in ("over_allowance", "new_scope"):
+            note = ("\n\nThis goes beyond what your plan includes, so our team will confirm "
+                    "with you before starting.")
         return HandleResult("Got it. Our editor will make these changes:\n"
-                            + summarise_tasks(req.tasks), reel.id)
+                            + summarise_tasks(req.tasks) + note, reel.id)
 
     return HandleResult("Sorry, I can only read text and voice notes here.", reel.id)
 

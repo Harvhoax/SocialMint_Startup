@@ -74,6 +74,26 @@ into runs of good or bad frames (blur, shake, dark, blown-out) using OpenCV metr
 Thresholds live in `src/mintflow/media/segment.py` (`Thresholds`) and are calibrated
 from editor Keep/Drop labels. Schema changes go through Alembic (`migrations/`).
 
+## Brand memory and revision meter (Week 6)
+
+Each client gets a brand kit (`eval/brand_kit.example.json`): caption colours and font, words
+to avoid, real prices, maximum discount, offer codes, licensed music, length limits.
+
+```powershell
+mintflow brand-set --client brew --file brew_kit.json
+mintflow contract-set --client brew --name Starter --reels 8 --rounds 2 --extra-round 500 --extra-reel 2500
+```
+
+- `draft` fills the offer code, closing card and caption style from the kit, then checks every
+  variant. Errors (unknown price, discount above the limit, avoided word, unknown offer code,
+  unlicensed music, too long) block `send-review`; `--force` sends anyway and is logged.
+  `mintflow brand-check --reel N` re-runs the checks after the kit changes.
+- Every change round is metered: `included`, `over_allowance` (past the contract's rounds) or
+  `new_scope` ("ek aur reel", reshoot). The last two draft a quote and the bot tells the client
+  the team will confirm first. Quotes are never sent or charged automatically:
+  `mintflow quotes`, `mintflow quote-send --quote N`, `mintflow quote-decide --quote N --accepted`.
+- `mintflow usage --client brew` shows reels and rounds this month against the contract.
+
 ## Layout
 
 - `src/mintflow/editplan.py` - edit plan schema (AI output, renderer input)

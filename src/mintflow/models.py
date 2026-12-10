@@ -178,6 +178,7 @@ class EditPlanRecord(Base):
     plan: Mapped[dict] = mapped_column(JSON)
     author: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    checks: Mapped[list | None] = mapped_column(JSON)  # brand check results at render time
     reel: Mapped["Reel"] = relationship(foreign_keys=[reel_id])
 
 
@@ -197,7 +198,57 @@ class RevisionRequest(Base):
     status: Mapped[str] = mapped_column(String(20), default="awaiting_input")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     resolved_by: Mapped[str | None] = mapped_column(String(120))
+    # Revision meter: included | over_allowance | new_scope
+    scope: Mapped[str | None] = mapped_column(String(20))
+    scope_reason: Mapped[str | None] = mapped_column(String(300))
     reel: Mapped["Reel"] = relationship()
+
+
+class BrandProfile(Base):
+    """Per-client brand memory: look, words, claims. Checked on every draft."""
+
+    __tablename__ = "brand_profiles"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), unique=True)
+    data: Mapped[dict] = mapped_column(JSON)  # mintflow.brand.BrandKit.model_dump()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow,
+                                                 onupdate=utcnow)
+    client: Mapped[Client] = relationship()
+
+
+class Contract(Base):
+    """What a client pays for; the revision meter counts against it."""
+
+    __tablename__ = "contracts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    reels_per_month: Mapped[int] = mapped_column(Integer)
+    included_rounds: Mapped[int] = mapped_column(Integer)      # revision rounds per reel
+    extra_round_price: Mapped[float] = mapped_column(Float)
+    extra_reel_price: Mapped[float] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Quote(Base):
+    """Drafted automatically when a change is over allowance or new scope; a person sends it."""
+
+    __tablename__ = "quotes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    reel_id: Mapped[int | None] = mapped_column(ForeignKey("reels.id"))
+    revision_request_id: Mapped[int | None] = mapped_column(ForeignKey("revision_requests.id"))
+    kind: Mapped[str] = mapped_column(String(20))        # extra_round | new_reel
+    amount: Mapped[float] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    text: Mapped[str] = mapped_column(Text)
+    # draft -> sent -> accepted / declined (or void)
+    status: Mapped[str] = mapped_column(String(12), default="draft")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    client: Mapped[Client] = relationship()
 
 
 class Message(Base):

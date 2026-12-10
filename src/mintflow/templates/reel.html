@@ -7,8 +7,14 @@
 <p class="meta">Client: {{ client.name }} &middot; approves on {{ client.approval_channel }}
   {% if client.approval_channel == "telegram" and not client.telegram_chat_id %}(not linked: run <code>mintflow link-client --client {{ client.slug }}</code>){% endif %}
   {% if client.approval_channel == "whatsapp" and not client.whatsapp_number %}(no number set){% endif %}</p>
+{% if contract %}<p class="meta">Plan: {{ contract.name }} &middot; {{ contract.reels_per_month }} reels/month &middot; {{ contract.included_rounds }} revision rounds per reel</p>{% endif %}
 {% if reel.state in ("drafted", "editor_review") %}
+{% if blocked %}
+<p><span class="tag no">Brand check failed</span> Fix the draft or the brand kit, then run <code>mintflow brand-check --reel {{ reel.id }}</code>.</p>
+<form method="post" action="/reels/{{ reel.id }}/send?force=true" onsubmit="return confirm('Send despite failed brand checks? This is logged.')"><button>Send anyway</button></form>
+{% else %}
 <form method="post" action="/reels/{{ reel.id }}/send"><button>Send options to client</button></form>
+{% endif %}
 {% endif %}
 <p class="meta">Editor: open the .fcpxml in DaVinci Resolve (File &rsaquo; Import &rsaquo; Timeline) to finish a variant with the original footage. Import the .srt for captions.</p>
 <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));">
@@ -17,6 +23,9 @@
     <video src="{{ media_url(d.video_path) }}" controls preload="metadata"></video>
     <div class="meta"><b>{{ d.edit_plan.variant }}</b> &middot; {{ d.edit_plan.strategy }} &middot; {{ "%.1f"|format(d.duration_s) }}s &middot; {{ d.edit_plan.plan.clips|length }} clips
       {% if reel.approved_plan_id == d.edit_plan_id %}<span class="tag ok">approved</span>{% endif %}</div>
+    {% if d.edit_plan.checks is not none %}
+    <div class="meta">{% for c in d.edit_plan.checks %}<div><span class="tag {{ 'no' if c.level == 'error' else '' }}">{{ 'block' if c.level == 'error' else 'warn' }}</span> {{ c.message }}</div>{% else %}<span class="tag ok">brand ok</span>{% endfor %}</div>
+    {% endif %}
     <div class="meta"><a href="{{ media_url(d.video_path) }}" download>MP4</a> &middot; <a href="{{ media_url(d.fcpxml_path) }}" download>FCPXML</a> &middot; <a href="{{ media_url(d.captions_path) }}" download>SRT</a></div>
   </div>
   {% endfor %}
@@ -26,9 +35,12 @@
 <h3>Change requests</h3>
 {% for r in revisions %}
 <div class="shot" style="margin-bottom:10px">
-  <b>Round {{ r.round }}</b> <span class="tag">{{ r.status }}</span> <span class="meta">via {{ r.source }}{% if r.parser %} &middot; parsed by {{ r.parser }}{% endif %}</span>
+  <b>Round {{ r.round }}</b> <span class="tag">{{ r.status }}</span>
+  {% if r.scope %}<span class="tag {{ 'ok' if r.scope == 'included' else 'no' }}">{{ r.scope|replace('_', ' ') }}</span> <span class="meta">{{ r.scope_reason or "" }}</span>{% endif %} <span class="meta">via {{ r.source }}{% if r.parser %} &middot; parsed by {{ r.parser }}{% endif %}</span>
   {% if r.raw_text %}<p><i>“{{ r.raw_text }}”</i></p>{% endif %}
   {% if r.media_path %}<p class="meta">Voice note saved: {{ r.media_path }}</p>{% endif %}
+  {% set q = quotes.get(r.id) %}
+  {% if q %}<p class="meta">Quote #{{ q.id }} <span class="tag">{{ q.status }}</span> {{ q.currency }} {{ "{:,.0f}".format(q.amount) }}: “{{ q.text }}”{% if q.status == "draft" %} Send with <code>mintflow quote-send --quote {{ q.id }}</code>{% endif %}</p>{% endif %}
   <ol>{% for t in r.tasks %}<li>{% if t.at_s is not none %}<b>{{ (t.at_s // 60)|int }}:{{ "%02d"|format((t.at_s % 60)|int) }}</b> {% endif %}<span class="tag">{{ t.action }}</span> {{ t.detail }}{% if t.variant %} (option {{ t.variant }}){% endif %}</li>{% endfor %}</ol>
   {% if r.status in ("pending", "awaiting_input") %}
   <form method="post" action="/revisions/{{ r.id }}/confirm" style="display:inline"><button>Confirm tasks</button></form>

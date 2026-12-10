@@ -229,12 +229,14 @@ def draft(
             raise typer.BadParameter(f"Shoot {shoot} not found")
         if not any(a.shots for a in sh.assets):
             raise typer.BadParameter(f"Shoot {shoot} not analyzed; run mintflow analyze")
-        reel, outs = create_drafts(s, sh, settings, req, load_style(style), model, title,
-                                   variants)
+        reel, outs = create_drafts(s, sh, settings, req, load_style(style) if style else None,
+                                   model, title, variants)
         typer.echo(f"Reel {reel.id} '{title}' -> {reel.state}")
         for o in outs:
             typer.echo(f"  {o.variant} ({o.strategy}): {o.duration_s:.1f}s rendered in "
                        f"{o.render_s:.0f}s\n     {o.video}\n     {o.fcpxml}")
+            for c in o.checks:
+                typer.echo(f"     {'BLOCK' if c['level'] == 'error' else 'warn '} {c['message']}")
 
 
 @app.command("client-set")
@@ -295,6 +297,7 @@ def link_client(client: str = typer.Option(..., help="Client slug")) -> None:
 def send_review(
     reel: int = typer.Option(..., help="Reel id"),
     actor: str = typer.Option("editor", help="Who is sending"),
+    force: bool = typer.Option(False, help="Send even if a brand check fails (logged)"),
 ) -> None:
     """Send a drafted reel's options to the client for approval."""
     from mintflow.approvals import get_channel
@@ -309,7 +312,11 @@ def send_review(
         if r is None:
             raise typer.BadParameter(f"No reel {reel}")
         ch = get_channel(settings, r.shoot.client.approval_channel)
-        n = do_send(s, r, ch, actor)
+        try:
+            n = do_send(s, r, ch, actor, force=force)
+        except ValueError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(1) from e
     typer.echo(f"Sent {n} options for reel {reel}")
 
 
@@ -336,6 +343,164 @@ def metrics() -> None:
     for m in rows:
         h = f"{m.approval_hours:.1f}" if m.approval_hours is not None else "-"
         typer.echo(f"{m.reel_id:>5}  {m.state:<18}{h:>11}{m.revision_rounds:>8}  {m.title}")
+
+
+def _client(s, slug: str) -> Client:
+    c = s.scalar(select(Client).where(Client.slug == slug))
+    if c is None:
+        raise typer.BadParameter(f"No client {slug}")
+    return c
+
+
+@app.command("brand-set")
+def brand_set(
+    client: str = typer.Option(..., help="Client slug"),
+    file: Path = typer.Option(..., exists=True, dir_okay=False,
+                              help="Brand kit JSON (see eval/brand_kit.example.json)"),
+) -> None:
+    """Store a client's brand kit. Every new draft is checked against it."""
+    import json
+
+    from mintflow.brand import BrandKit, save_kit
+
+    kit = BrandKit.model_validate(json.loads(file.read_text(encoding="utf-8")))
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        save_kit(s, _client(s, client), kit)
+    typer.echo(f"Brand kit saved for {client}: {len(kit.words_avoid)} words to avoid, "
+               f"{len(kit.prices)} prices, {len(kit.offer_codes)} offer codes, "
+               f"{len(kit.music_licensed)} licensed tracks")
+
+
+@app.command("brand-check")
+def brand_check(reel: int = typer.Option(..., help="Reel id")) -> None:
+    """Re-run brand checks on a reel's latest drafts (after editing the brand kit)."""
+    from mintflow.approvals import latest_drafts
+    from mintflow.brand import check_plan, get_kit
+    from mintflow.editplan import EditPlan
+    from mintflow.models import EditPlanRecord, Reel
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        r = s.get(Reel, reel)
+        if r is None:
+            raise typer.BadParameter(f"No reel {reel}")
+        kit = get_kit(s, r.shoot.client)
+        for d in latest_drafts(s, r):
+            rec = s.get(EditPlanRecord, d.plan_id)
+            checks = check_plan(EditPlan.model_validate(rec.plan), kit, settings.fonts_dir)
+            rec.checks = [c.model_dump() for c in checks]
+            typer.echo(f"{d.variant}: " + ("ok" if not checks else ""))
+            for c in checks:
+                typer.echo(f"   {'BLOCK' if c.level == 'error' else 'warn '} {c.message}")
+
+
+@app.command("contract-set")
+def contract_set(
+    client: str = typer.Option(..., help="Client slug"),
+    name: str = typer.Option("Monthly", help="Plan name shown in quotes"),
+    reels: int = typer.Option(..., help="Reels per month"),
+    rounds: int = typer.Option(2, help="Revision rounds included per reel"),
+    extra_round: float = typer.Option(..., help="Price of one extra revision round"),
+    extra_reel: float = typer.Option(..., help="Price of one extra reel"),
+) -> None:
+    """Set a client's active contract (older ones are kept, inactive)."""
+    from mintflow.models import Contract
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        c = _client(s, client)
+        for old in s.scalars(select(Contract).where(Contract.client_id == c.id)):
+            old.active = False
+        s.add(Contract(client_id=c.id, name=name, reels_per_month=reels,
+                       included_rounds=rounds, extra_round_price=extra_round,
+                       extra_reel_price=extra_reel))
+    typer.echo(f"{client}: {name}, {reels} reels/month, {rounds} rounds each, "
+               f"extra round {extra_round:g}, extra reel {extra_reel:g}")
+
+
+@app.command()
+def quotes(client: str | None = typer.Option(None, help="Client slug")) -> None:
+    """List drafted and sent quotes."""
+    from mintflow.models import Quote
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        q = select(Quote).order_by(Quote.id)
+        if client:
+            q = q.where(Quote.client_id == _client(s, client).id)
+        for qt in s.scalars(q):
+            typer.echo(f"#{qt.id} {qt.status:<9} {qt.kind:<12} {qt.amount:>8,.0f} "
+                       f"{qt.currency}  {qt.client.slug} reel {qt.reel_id}\n    {qt.text}")
+
+
+@app.command("quote-send")
+def quote_send(quote: int = typer.Option(..., help="Quote id")) -> None:
+    """Send a drafted quote to the client on their approval channel."""
+    from mintflow.approvals import client_chat_id, get_channel, log
+    from mintflow.models import Quote
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        qt = s.get(Quote, quote)
+        if qt is None or qt.status != "draft":
+            raise typer.BadParameter("Only draft quotes can be sent")
+        chat = client_chat_id(qt.client)
+        if not chat:
+            raise typer.BadParameter("Client has no linked chat")
+        ch = get_channel(settings, qt.client.approval_channel)
+        mid = ch.send_text(chat, qt.text)
+        qt.status = "sent"
+        log(s, ch.name, "out", "quote", qt.client, None, {"quote_id": qt.id, "message_id": mid})
+    typer.echo(f"Quote #{quote} sent")
+
+
+@app.command("quote-decide")
+def quote_decide(
+    quote: int = typer.Option(..., help="Quote id"),
+    accepted: bool = typer.Option(..., "--accepted/--declined"),
+) -> None:
+    """Record the client's answer to a quote."""
+    from mintflow.meter import decide_quote
+    from mintflow.models import Quote
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        qt = s.get(Quote, quote)
+        if qt is None:
+            raise typer.BadParameter(f"No quote {quote}")
+        decide_quote(qt, accepted)
+        typer.echo(f"Quote #{quote} {qt.status}")
+
+
+@app.command()
+def usage(
+    client: str = typer.Option(..., help="Client slug"),
+    month: str | None = typer.Option(None, help="YYYY-MM, default this month"),
+) -> None:
+    """Reels and revision rounds this month against the client's contract."""
+    from datetime import date
+
+    from mintflow.meter import month_usage
+
+    y, m = (int(x) for x in month.split("-")) if month else (date.today().year,
+                                                            date.today().month)
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        u = month_usage(s, _client(s, client), y, m)
+    allowed = u["reels_allowed"] if u["reels_allowed"] is not None else "no contract"
+    typer.echo(f"{client} {y}-{m:02d}: reels {u['reels']} / {allowed}")
+    typer.echo(f"  rounds: {u['rounds']}")
+    typer.echo(f"  quotes: {u['quotes']}  accepted value {u['accepted_value']:,.0f}")
 
 
 if __name__ == "__main__":

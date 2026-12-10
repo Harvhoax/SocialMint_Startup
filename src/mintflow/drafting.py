@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from hinglish_captions import CaptionStyle, Transcript
+from mintflow.brand import BrandKit, check_plan, get_kit
 from mintflow.config import Settings
 from mintflow.lifecycle import ReelState
 from mintflow.media.fcpxml import plan_srt, to_fcpxml
@@ -23,6 +24,7 @@ class DraftOutput:
     fcpxml: Path
     duration_s: float
     render_s: float
+    checks: list[dict]
 
 
 def shot_infos(session: Session, shoot: Shoot, transcript_model: str | None) -> list[ShotInfo]:
@@ -50,9 +52,22 @@ def shot_infos(session: Session, shoot: Shoot, transcript_model: str | None) -> 
     return infos
 
 
+def apply_kit(req: PlanRequest, style: CaptionStyle | None,
+              kit: BrandKit | None) -> tuple[PlanRequest, CaptionStyle]:
+    """Fill what the editor left blank from the client's brand kit."""
+    if kit is not None:
+        req.offer_code = req.offer_code or (kit.offer_codes[0] if kit.offer_codes else None)
+        req.closing_text = req.closing_text or kit.closing_text
+    if style is None:
+        style = kit.caption_style() if kit is not None else CaptionStyle()
+    return req, style
+
+
 def create_drafts(session: Session, shoot: Shoot, settings: Settings, req: PlanRequest,
-                  style: CaptionStyle, transcript_model: str | None, title: str,
+                  style: CaptionStyle | None, transcript_model: str | None, title: str,
                   n_variants: int = 3) -> tuple[Reel, list[DraftOutput]]:
+    kit = get_kit(session, shoot.client)
+    req, style = apply_kit(req, style, kit)
     infos = shot_infos(session, shoot, transcript_model)
     variants = plan_variants(infos, req, n_variants)
 
@@ -70,7 +85,9 @@ def create_drafts(session: Session, shoot: Shoot, settings: Settings, req: PlanR
     outputs = []
     for label, strategy, plan in variants:
         rec = EditPlanRecord(reel_id=reel.id, version=1, variant=label, strategy=strategy,
-                             plan=plan.model_dump(mode="json"), author="planner:rules-v1")
+                             plan=plan.model_dump(mode="json"), author="planner:rules-v1",
+                             checks=[c.model_dump() for c in
+                                     check_plan(plan, kit, settings.fonts_dir)])
         session.add(rec)
         session.flush()
         stem = f"v1{label}_{strategy}"
@@ -85,7 +102,7 @@ def create_drafts(session: Session, shoot: Shoot, settings: Settings, req: PlanR
                           fcpxml_path=str(xml), captions_path=str(srt),
                           duration_s=result.duration_s, render_seconds=result.seconds))
         outputs.append(DraftOutput(label, strategy, result.video, xml, result.duration_s,
-                                   result.seconds))
+                                   result.seconds, rec.checks))
 
     reel.transition(ReelState.DRAFTED, actor="system",
                     reason=f"{len(outputs)} variants rendered")
