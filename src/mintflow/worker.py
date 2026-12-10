@@ -8,6 +8,7 @@ from mintflow.channels.base import ChannelError
 from mintflow.channels.telegram import TelegramChannel, parse_update
 from mintflow.config import Settings
 from mintflow.db import session_scope
+from mintflow.publish.scheduler import publish_due, refresh_insights
 
 
 class LazyTranscriber:
@@ -48,7 +49,18 @@ def telegram_once(engine, tg: TelegramChannel, settings: Settings, offset: int |
     return offset
 
 
-def run(engine, settings: Settings, reminder_every_s: int = 300) -> None:
+def publish_tick(engine, settings: Settings, with_insights: bool) -> None:
+    with session_scope(engine) as s:
+        for post in publish_due(s, settings):
+            print(f"post {post.id}: {post.status} {post.permalink or post.error or ''}")
+        if with_insights and settings.instagram_tokens:
+            n = refresh_insights(s, settings)
+            if n:
+                print(f"insights refreshed for {n} post(s)")
+
+
+def run(engine, settings: Settings, reminder_every_s: int = 300,
+        publish_every_s: int = 60, insights_every_s: int = 6 * 3600) -> None:
     channels = {}
     tg = None
     if settings.telegram_bot_token:
@@ -58,14 +70,17 @@ def run(engine, settings: Settings, reminder_every_s: int = 300) -> None:
     if settings.whatsapp_token and settings.whatsapp_phone_number_id:
         channels["whatsapp"] = get_channel(settings, "whatsapp")
         print("WhatsApp configured (inbound arrives via the API webhook)")
-    if not channels:
-        raise SystemExit("No channel configured: set MINTFLOW_TELEGRAM_BOT_TOKEN in .env")
+    if settings.instagram_tokens:
+        print(f"Instagram publishing on for: {', '.join(sorted(settings.instagram_tokens))}")
+    if not channels and not settings.instagram_tokens:
+        raise SystemExit("Nothing to run: set MINTFLOW_TELEGRAM_BOT_TOKEN (and/or "
+                         "MINTFLOW_INSTAGRAM_TOKENS) in .env")
 
     f = _offset_file(settings)
     f.parent.mkdir(parents=True, exist_ok=True)
     offset = int(f.read_text()) if f.exists() else None
     transcriber = LazyTranscriber(settings.feedback_stt_model)
-    next_reminder = 0.0
+    next_reminder = next_publish = next_insights = 0.0
     while True:
         try:
             if tg:
@@ -74,10 +89,19 @@ def run(engine, settings: Settings, reminder_every_s: int = 300) -> None:
                 time.sleep(20)
             if time.monotonic() >= next_reminder:
                 with session_scope(engine) as s:
-                    n = run_reminders(s, channels, settings)
+                    n = run_reminders(s, channels, settings) if channels else 0
                 if n:
                     print(f"sent {n} reminder(s)")
                 next_reminder = time.monotonic() + reminder_every_s
+            if time.monotonic() >= next_publish:
+                insights = time.monotonic() >= next_insights
+                try:
+                    publish_tick(engine, settings, insights)
+                except Exception as exc:  # keep approvals running if publishing breaks
+                    print(f"publishing error: {type(exc).__name__}: {exc}")
+                next_publish = time.monotonic() + publish_every_s
+                if insights:
+                    next_insights = time.monotonic() + insights_every_s
         except ChannelError as exc:
             print(f"channel error: {exc}; retrying in 10 s")
             time.sleep(10)

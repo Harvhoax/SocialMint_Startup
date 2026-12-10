@@ -50,6 +50,22 @@
 {% endfor %}
 {% endif %}
 
+{% if posts or reel.state == "approved" %}
+<h3>Instagram</h3>
+{% for p in posts %}
+<div class="shot" style="margin-bottom:10px">
+  <b>Post {{ p.id }}</b> <span class="tag {{ 'ok' if p.status == 'published' else ('no' if p.status == 'failed' else '') }}">{{ p.status }}</span>
+  <span class="meta">{{ p.mode }} &middot; {{ p.scheduled_at.strftime("%d %b %H:%M") }} UTC &middot; attempts {{ p.attempts }}</span>
+  {% if p.permalink %}<p><a href="{{ p.permalink }}" target="_blank" rel="noopener">{{ p.permalink }}</a></p>{% endif %}
+  {% if p.error %}<p class="meta">{{ p.error }}</p>{% endif %}
+  {% if p.insights %}<p class="meta">{% for k, v in p.insights.items() %}{{ k }} {{ v }} &middot; {% endfor %}</p>{% endif %}
+  <pre style="white-space:pre-wrap" class="meta">{{ p.caption }}</pre>
+  {% if p.mode == "manual" and p.status == "scheduled" %}<p class="meta">Post it yourself, then <code>mintflow post-done --post {{ p.id }} --link &lt;url&gt;</code></p>{% endif %}
+</div>
+{% endfor %}
+{% if reel.state == "approved" %}<p class="meta">Schedule with <code>mintflow schedule --reel {{ reel.id }} --caption "..." --at 2026-12-12T18:30</code></p>{% endif %}
+{% endif %}
+
 <h3>History</h3>
 <table>{% for e in reel.events %}<tr><td>{{ e.at.strftime("%d %b %H:%M") }}</td><td>{{ e.from_state }} &rarr; {{ e.to_state }}</td><td>{{ e.actor }}</td><td>{{ e.reason or "" }}</td></tr>{% endfor %}</table>
 {% if messages %}

@@ -40,6 +40,9 @@ class Client(Base):
     telegram_chat_id: Mapped[str | None] = mapped_column(String(40))
     whatsapp_number: Mapped[str | None] = mapped_column(String(20))  # E.164 digits, no +
     link_code: Mapped[str | None] = mapped_column(String(40), unique=True)
+    # Instagram professional account to publish to (token lives in .env, never here)
+    instagram_user_id: Mapped[str | None] = mapped_column(String(40))
+    instagram_username: Mapped[str | None] = mapped_column(String(60))
     shoots: Mapped[list["Shoot"]] = relationship(back_populates="client")
 
 
@@ -278,4 +281,38 @@ class Draft(Base):
     duration_s: Mapped[float] = mapped_column(Float)
     render_seconds: Mapped[float | None] = mapped_column(Float)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    edit_plan: Mapped[EditPlanRecord] = relationship()
+
+
+class Post(Base):
+    """One scheduled publication of an approved reel variant.
+
+    status: scheduled -> uploading -> processing -> published
+            | failed (retried until attempts run out) | manual (posted by a person)
+            | cancelled
+    """
+
+    __tablename__ = "posts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reel_id: Mapped[int] = mapped_column(ForeignKey("reels.id"), index=True)
+    edit_plan_id: Mapped[int] = mapped_column(ForeignKey("edit_plans.id"))
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(20), default="instagram")
+    mode: Mapped[str] = mapped_column(String(10), default="api")   # api | manual
+    caption: Mapped[str] = mapped_column(Text)
+    share_to_feed: Mapped[bool] = mapped_column(Boolean, default=True)
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), default="scheduled")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    container_id: Mapped[str | None] = mapped_column(String(60))
+    media_id: Mapped[str | None] = mapped_column(String(60))
+    permalink: Mapped[str | None] = mapped_column(String(300))
+    error: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    insights: Mapped[dict | None] = mapped_column(JSON)
+    insights_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reel: Mapped[Reel] = relationship()
+    client: Mapped[Client] = relationship()
     edit_plan: Mapped[EditPlanRecord] = relationship()

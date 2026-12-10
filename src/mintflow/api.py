@@ -92,14 +92,15 @@ def reel_page(request: Request, reel_id: int, s: Session = Depends(db)):
     messages = s.scalars(select(Message).where(Message.reel_id == reel_id)
                          .order_by(Message.id.desc()).limit(30)).all()
     from mintflow.meter import active_contract
-    from mintflow.models import Quote
+    from mintflow.models import Post, Quote
 
+    posts = s.scalars(select(Post).where(Post.reel_id == reel_id).order_by(Post.id)).all()
     quotes = {q.revision_request_id: q for q in s.scalars(
         select(Quote).where(Quote.reel_id == reel_id))}
     blocked = any(c["level"] == "error" for d in drafts for c in (d.edit_plan.checks or []))
     return templates.TemplateResponse(request, "reel.html", {
         "reel": reel, "drafts": drafts, "revisions": revisions, "messages": messages,
-        "client": reel.shoot.client, "quotes": quotes, "blocked": blocked,
+        "client": reel.shoot.client, "quotes": quotes, "blocked": blocked, "posts": posts,
         "contract": active_contract(s, reel.shoot.client)})
 
 

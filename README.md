@@ -94,6 +94,28 @@ mintflow contract-set --client brew --name Starter --reels 8 --rounds 2 --extra-
   `mintflow quotes`, `mintflow quote-send --quote N`, `mintflow quote-decide --quote N --accepted`.
 - `mintflow usage --client brew` shows reels and rounds this month against the contract.
 
+## Instagram publishing (Week 7)
+
+Only the option the client approved is posted, through Meta's official Instagram API (free).
+The video is uploaded straight from this machine; no public hosting needed.
+
+```powershell
+mintflow ig-connect --client brew --user-id 1784...        # checks the token in .env works
+mintflow schedule --reel 12 --caption "Naya cafe khul gaya!" --at 2026-12-12T18:30   # IST
+mintflow posts
+```
+
+- The caption gets the offer code line, the brand kit's footer and hashtags, and is checked
+  against Instagram limits (2,200 characters, 30 hashtags; video H.264/AAC, 3 s to 15 min,
+  under 300 MB) and the brand kit's words and prices.
+- `mintflow worker` publishes due posts every minute and pulls reach, views, saves and shares
+  once a day. Temporary errors are retried (3 tries); a retry never posts twice.
+- No token yet (app review pending)? Posts are `manual`: post the file yourself, then
+  `mintflow post-done --post N --link https://www.instagram.com/reel/...`.
+- `mintflow post-cancel --post N` puts the reel back to approved.
+- The API cannot add Instagram's music library: music must already be in the video and
+  licensed for commercial use.
+
 ## Layout
 
 - `src/mintflow/editplan.py` - edit plan schema (AI output, renderer input)

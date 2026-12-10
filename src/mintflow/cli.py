@@ -1,4 +1,5 @@
 from collections import Counter
+from datetime import timedelta
 from pathlib import Path
 
 import typer
@@ -501,6 +502,156 @@ def usage(
     typer.echo(f"{client} {y}-{m:02d}: reels {u['reels']} / {allowed}")
     typer.echo(f"  rounds: {u['rounds']}")
     typer.echo(f"  quotes: {u['quotes']}  accepted value {u['accepted_value']:,.0f}")
+
+
+def _when(at: str | None):
+    from datetime import UTC, datetime, timedelta, timezone
+
+    if not at:
+        return datetime.now(UTC)
+    dt = datetime.fromisoformat(at)
+    # IST has no daylight saving; a fixed offset avoids needing tzdata on Windows
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+
+
+@app.command("ig-connect")
+def ig_connect(
+    client: str = typer.Option(..., help="Client slug"),
+    user_id: str = typer.Option(..., help="Instagram professional account id"),
+    check: bool = typer.Option(True, help="Call the API to confirm the token works"),
+) -> None:
+    """Link a client's Instagram account (token goes in .env: MINTFLOW_INSTAGRAM_TOKENS)."""
+    from mintflow.publish.instagram import InstagramClient, InstagramError
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    username = None
+    if check:
+        try:
+            ig = InstagramClient(settings.instagram_tokens.get(client, ""), user_id,
+                                 settings.instagram_login, settings.instagram_graph_version)
+            acc = ig.account()
+            username = acc.get("username")
+            quota = ig.publishing_quota()
+            typer.echo(f"Token OK for @{username}; publishing quota {quota}")
+        except InstagramError as e:
+            typer.echo(f"Not linked: {e}", err=True)
+            raise typer.Exit(1) from e
+    with session_scope(engine) as s:
+        c = _client(s, client)
+        c.instagram_user_id, c.instagram_username = user_id, username or c.instagram_username
+    typer.echo(f"{client}: Instagram account {user_id} saved")
+
+
+@app.command()
+def schedule(
+    reel: int = typer.Option(..., help="Approved reel id"),
+    caption: str = typer.Option(..., help="Post text (offer line, footer and hashtags are added)"),
+    at: str | None = typer.Option(None, help="When, e.g. 2026-12-12T18:30 (IST). Default: now"),
+    manual: bool = typer.Option(False, help="A person posts it (no API)"),
+    no_feed: bool = typer.Option(False, help="Reels tab only, not the main grid"),
+) -> None:
+    """Schedule the client's approved option for Instagram."""
+    from mintflow.models import Reel
+    from mintflow.publish.scheduler import approved_video
+    from mintflow.publish.scheduler import schedule as do_schedule
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        r = s.get(Reel, reel)
+        if r is None:
+            raise typer.BadParameter(f"No reel {reel}")
+        try:
+            post = do_schedule(s, r, _when(at), caption, settings, "editor", not no_feed, manual)
+        except ValueError as e:
+            typer.echo(str(e), err=True)
+            raise typer.Exit(1) from e
+        _, video = approved_video(s, r)
+        ist = post.scheduled_at + timedelta(hours=5, minutes=30)
+        typer.echo(f"Post {post.id} ({post.mode}) for {ist:%d %b %H:%M} IST\n"
+                   f"--- caption ---\n{post.caption}\n---------------")
+        if post.mode == "manual":
+            typer.echo(f"Post this file yourself, then run mintflow post-done --post {post.id} "
+                       f"--link <url>:\n  {video}")
+
+
+@app.command()
+def posts(status: str | None = typer.Option(None, help="Filter by status")) -> None:
+    """List scheduled and published posts."""
+    from mintflow.models import Post
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        q = select(Post).order_by(Post.scheduled_at)
+        if status:
+            q = q.where(Post.status == status)
+        for p in s.scalars(q):
+            ins = ""
+            if p.insights:
+                ins = "  " + " ".join(f"{k}={v}" for k, v in p.insights.items())
+            ist = p.scheduled_at + timedelta(hours=5, minutes=30)
+            typer.echo(f"#{p.id} {p.status:<10} {p.mode:<6} {ist:%d %b %H:%M} IST "
+                       f"{p.client.slug} reel {p.reel_id} {p.permalink or p.error or ''}{ins}")
+
+
+@app.command("publish-now")
+def publish_now() -> None:
+    """Publish every API post that is due (the worker does this every minute)."""
+    from mintflow.publish.scheduler import publish_due
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        done = publish_due(s, settings)
+        for p in done:
+            typer.echo(f"#{p.id} {p.status} {p.permalink or p.error or ''}")
+    if not done:
+        typer.echo("Nothing due")
+
+
+@app.command("post-done")
+def post_done(
+    post: int = typer.Option(..., help="Post id"),
+    link: str = typer.Option(..., help="Instagram link of the published reel"),
+) -> None:
+    """Record a manually posted reel."""
+    from mintflow.models import Post
+    from mintflow.publish.scheduler import mark_published
+
+    if not link.startswith("https://www.instagram.com/"):
+        raise typer.BadParameter("Use the https://www.instagram.com/... link")
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        p = s.get(Post, post)
+        if p is None or p.status not in ("scheduled", "failed"):
+            raise typer.BadParameter("Only scheduled or failed posts can be marked done")
+        mark_published(s, p, "editor", link)
+    typer.echo(f"Post {post} marked published")
+
+
+@app.command("post-cancel")
+def post_cancel(post: int = typer.Option(..., help="Post id")) -> None:
+    """Cancel a scheduled post; the reel goes back to approved."""
+    from mintflow.models import Post
+    from mintflow.publish.scheduler import cancel
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        p = s.get(Post, post)
+        if p is None:
+            raise typer.BadParameter(f"No post {post}")
+        try:
+            cancel(s, p, "editor")
+        except ValueError as e:
+            raise typer.BadParameter(str(e)) from e
+    typer.echo(f"Post {post} cancelled")
 
 
 if __name__ == "__main__":

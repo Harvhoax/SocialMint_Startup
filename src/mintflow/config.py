@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str | None = None   # e.g. qwen2.5:3b ; unset = rules parser only
     feedback_stt_model: str = "whisper-small"  # voice notes; switch after the bake-off
+    # Instagram publishing (official Graph API, free; app needs Meta review).
+    # Tokens per client slug, JSON in .env: MINTFLOW_INSTAGRAM_TOKENS={"brew": "IGAA..."}
+    instagram_tokens: dict[str, str] = {}
+    instagram_login: str = "instagram"   # instagram (graph.instagram.com) | facebook
+    instagram_graph_version: str = "v21.0"
+    publish_retry_minutes: float = 15.0
     fonts_dir: Path = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 
 

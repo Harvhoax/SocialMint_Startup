@@ -40,6 +40,8 @@ class BrandKit(BaseModel):
     min_duration_s: float | None = None
     max_duration_s: float | None = None
     glossary: dict[str, list[str]] = {}         # canonical -> misheard forms, for captions
+    hashtags: list[str] = []                    # added to every Instagram caption
+    caption_footer: str | None = None           # e.g. address + timings line
 
     @field_validator("caption")
     @classmethod
@@ -93,8 +95,14 @@ def check_plan(plan: EditPlan, kit: BrandKit | None, fonts_dir: Path | None = No
     if kit is None:
         return [Check(level="warn", code="no_brand_kit",
                       message="No brand kit for this client; nothing checked")]
-    texts = _texts(plan)
+    checks += check_texts(_texts(plan), kit)
+    checks += _plan_only_checks(plan, kit, fonts_dir)
+    return checks
 
+
+def check_texts(texts: list[tuple[str, str]], kit: BrandKit) -> list[Check]:
+    """Words, prices and discounts in any client-facing text (captions, cards, post copy)."""
+    checks: list[Check] = []
     for where, text in texts:
         for word in kit.words_avoid:
             if re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.I):
@@ -116,7 +124,11 @@ def check_plan(plan: EditPlan, kit: BrandKit | None, fonts_dir: Path | None = No
                         level="error", code="discount_too_high",
                         message=f"{m.group(1)}% in {where} is above the "
                                 f"{kit.max_discount_pct:g}% the client allows"))
+    return checks
 
+
+def _plan_only_checks(plan: EditPlan, kit: BrandKit, fonts_dir: Path | None) -> list[Check]:
+    checks: list[Check] = []
     codes = [o.value for o in plan.overlays if o.type == "offer_code"]
     known = {c.upper() for c in kit.offer_codes}
     for code in codes:
