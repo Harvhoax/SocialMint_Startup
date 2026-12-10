@@ -33,6 +33,13 @@ class Client(Base):
     slug: Mapped[str] = mapped_column(String(80), unique=True)
     area: Mapped[str | None] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Approval contact. channel: telegram (free, now) | whatsapp (paid, after Meta setup)
+    approval_channel: Mapped[str] = mapped_column(String(20), default="telegram",
+                                                  server_default="telegram")
+    contact_name: Mapped[str | None] = mapped_column(String(120))
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(40))
+    whatsapp_number: Mapped[str | None] = mapped_column(String(20))  # E.164 digits, no +
+    link_code: Mapped[str | None] = mapped_column(String(40), unique=True)
     shoots: Mapped[list["Shoot"]] = relationship(back_populates="client")
 
 
@@ -122,6 +129,11 @@ class Reel(Base):
     title: Mapped[str] = mapped_column(String(200))
     state: Mapped[str] = mapped_column(String(32), default=ReelState.INGESTED.value)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    approved_plan_id: Mapped[int | None] = mapped_column(
+        ForeignKey("edit_plans.id", use_alter=True, name="fk_reels_approved_plan"))
+    client_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminders_sent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    call_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     shoot: Mapped[Shoot] = relationship()
     events: Mapped[list["ReelEvent"]] = relationship(
         back_populates="reel", order_by="ReelEvent.id"
@@ -166,7 +178,41 @@ class EditPlanRecord(Base):
     plan: Mapped[dict] = mapped_column(JSON)
     author: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reel: Mapped["Reel"] = relationship(foreign_keys=[reel_id])
+
+
+class RevisionRequest(Base):
+    """One round of client feedback, turned into structured edit tasks for the editor."""
+
+    __tablename__ = "revision_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reel_id: Mapped[int] = mapped_column(ForeignKey("reels.id"), index=True)
+    round: Mapped[int] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(20))        # text | voice | button
+    raw_text: Mapped[str | None] = mapped_column(Text)      # typed text or voice transcript
+    media_path: Mapped[str | None] = mapped_column(String(800))
+    tasks: Mapped[list] = mapped_column(JSON, default=list)
+    parser: Mapped[str | None] = mapped_column(String(60))
+    # awaiting_input -> pending (tasks parsed) -> confirmed | rejected (by editor)
+    status: Mapped[str] = mapped_column(String(20), default="awaiting_input")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_by: Mapped[str | None] = mapped_column(String(120))
     reel: Mapped["Reel"] = relationship()
+
+
+class Message(Base):
+    """Every message in or out on a channel: audit trail and turnaround source."""
+
+    __tablename__ = "messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id"), index=True)
+    reel_id: Mapped[int | None] = mapped_column(ForeignKey("reels.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(20))
+    direction: Mapped[str] = mapped_column(String(3))       # in | out
+    kind: Mapped[str] = mapped_column(String(30))
+    external_id: Mapped[str | None] = mapped_column(String(120))
+    body: Mapped[dict] = mapped_column(JSON, default=dict)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Draft(Base):

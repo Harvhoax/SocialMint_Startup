@@ -237,5 +237,106 @@ def draft(
                        f"{o.render_s:.0f}s\n     {o.video}\n     {o.fcpxml}")
 
 
+@app.command("client-set")
+def client_set(
+    client: str = typer.Option(..., help="Client slug"),
+    name: str | None = typer.Option(None, help="Business name"),
+    channel: str | None = typer.Option(None, help="telegram | whatsapp"),
+    contact: str | None = typer.Option(None, help="Approver's name"),
+    whatsapp_number: str | None = typer.Option(None, help="E.164 digits, e.g. 9198xxxxxxxx"),
+) -> None:
+    """Create or update a client's approval settings."""
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        c = s.scalar(select(Client).where(Client.slug == client))
+        if c is None:
+            c = Client(name=name or client, slug=client)
+            s.add(c)
+        if name:
+            c.name = name
+        if channel:
+            if channel not in ("telegram", "whatsapp"):
+                raise typer.BadParameter("channel must be telegram or whatsapp")
+            c.approval_channel = channel
+        if contact:
+            c.contact_name = contact
+        if whatsapp_number:
+            digits = "".join(ch for ch in whatsapp_number if ch.isdigit())
+            if len(digits) < 11:
+                raise typer.BadParameter("Use country code, e.g. 91 followed by the number")
+            c.whatsapp_number = digits
+        s.flush()
+        typer.echo(f"{c.slug}: channel={c.approval_channel or 'telegram'} "
+                   f"telegram={'linked' if c.telegram_chat_id else 'not linked'} "
+                   f"whatsapp={'set' if c.whatsapp_number else 'not set'}")
+
+
+@app.command("link-client")
+def link_client(client: str = typer.Option(..., help="Client slug")) -> None:
+    """Print the Telegram link the approver taps once to connect their chat."""
+    from mintflow.approvals import ensure_link_code
+    from mintflow.channels.telegram import TelegramChannel
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        c = s.scalar(select(Client).where(Client.slug == client))
+        if c is None:
+            raise typer.BadParameter(f"No client {client}")
+        code = ensure_link_code(c)
+    bot = TelegramChannel(settings.telegram_bot_token or "").bot_username()
+    typer.echo(f"Send this to the approver (opens the bot and links their chat):\n"
+               f"https://t.me/{bot}?start={code}")
+
+
+@app.command("send-review")
+def send_review(
+    reel: int = typer.Option(..., help="Reel id"),
+    actor: str = typer.Option("editor", help="Who is sending"),
+) -> None:
+    """Send a drafted reel's options to the client for approval."""
+    from mintflow.approvals import get_channel
+    from mintflow.approvals import send_for_review as do_send
+    from mintflow.models import Reel
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        r = s.get(Reel, reel)
+        if r is None:
+            raise typer.BadParameter(f"No reel {reel}")
+        ch = get_channel(settings, r.shoot.client.approval_channel)
+        n = do_send(s, r, ch, actor)
+    typer.echo(f"Sent {n} options for reel {reel}")
+
+
+@app.command()
+def worker() -> None:
+    """Run the approval bot: Telegram updates + reminders. Ctrl+C to stop."""
+    from mintflow.worker import run as run_worker
+
+    engine = make_engine()
+    migrate(engine)
+    run_worker(engine, get_settings())
+
+
+@app.command()
+def metrics() -> None:
+    """Approval turnaround and revision rounds per reel."""
+    from mintflow.approvals import reel_metrics
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        rows = reel_metrics(s)
+    typer.echo(f"{'reel':>5}  {'state':<18}{'approval h':>11}{'rounds':>8}  title")
+    for m in rows:
+        h = f"{m.approval_hours:.1f}" if m.approval_hours is not None else "-"
+        typer.echo(f"{m.reel_id:>5}  {m.state:<18}{h:>11}{m.revision_rounds:>8}  {m.title}")
+
+
 if __name__ == "__main__":
     app()

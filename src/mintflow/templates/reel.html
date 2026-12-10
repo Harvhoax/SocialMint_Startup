@@ -2,17 +2,46 @@
 {% block title %}{{ reel.title }} · MintFlow{% endblock %}
 {% block content %}
 <p><a href="/shoots/{{ reel.shoot_id }}">&larr; Shoot</a></p>
-<h2>{{ reel.title }} <span class="tag">{{ reel.state }}</span></h2>
+<h2>{{ reel.title }} <span class="tag">{{ reel.state }}</span>
+  {% if reel.call_requested %}<span class="tag no">📞 client wants a call</span>{% endif %}</h2>
+<p class="meta">Client: {{ client.name }} &middot; approves on {{ client.approval_channel }}
+  {% if client.approval_channel == "telegram" and not client.telegram_chat_id %}(not linked: run <code>mintflow link-client --client {{ client.slug }}</code>){% endif %}
+  {% if client.approval_channel == "whatsapp" and not client.whatsapp_number %}(no number set){% endif %}</p>
+{% if reel.state in ("drafted", "editor_review") %}
+<form method="post" action="/reels/{{ reel.id }}/send"><button>Send options to client</button></form>
+{% endif %}
 <p class="meta">Editor: open the .fcpxml in DaVinci Resolve (File &rsaquo; Import &rsaquo; Timeline) to finish a variant with the original footage. Import the .srt for captions.</p>
 <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));">
   {% for d in drafts %}
-  <div class="shot">
+  <div class="shot {{ 'keep' if reel.approved_plan_id == d.edit_plan_id else '' }}">
     <video src="{{ media_url(d.video_path) }}" controls preload="metadata"></video>
-    <div class="meta"><b>{{ d.edit_plan.variant }}</b> &middot; {{ d.edit_plan.strategy }} &middot; {{ "%.1f"|format(d.duration_s) }}s &middot; {{ d.edit_plan.plan.clips|length }} clips</div>
+    <div class="meta"><b>{{ d.edit_plan.variant }}</b> &middot; {{ d.edit_plan.strategy }} &middot; {{ "%.1f"|format(d.duration_s) }}s &middot; {{ d.edit_plan.plan.clips|length }} clips
+      {% if reel.approved_plan_id == d.edit_plan_id %}<span class="tag ok">approved</span>{% endif %}</div>
     <div class="meta"><a href="{{ media_url(d.video_path) }}" download>MP4</a> &middot; <a href="{{ media_url(d.fcpxml_path) }}" download>FCPXML</a> &middot; <a href="{{ media_url(d.captions_path) }}" download>SRT</a></div>
   </div>
   {% endfor %}
 </div>
+
+{% if revisions %}
+<h3>Change requests</h3>
+{% for r in revisions %}
+<div class="shot" style="margin-bottom:10px">
+  <b>Round {{ r.round }}</b> <span class="tag">{{ r.status }}</span> <span class="meta">via {{ r.source }}{% if r.parser %} &middot; parsed by {{ r.parser }}{% endif %}</span>
+  {% if r.raw_text %}<p><i>“{{ r.raw_text }}”</i></p>{% endif %}
+  {% if r.media_path %}<p class="meta">Voice note saved: {{ r.media_path }}</p>{% endif %}
+  <ol>{% for t in r.tasks %}<li>{% if t.at_s is not none %}<b>{{ (t.at_s // 60)|int }}:{{ "%02d"|format((t.at_s % 60)|int) }}</b> {% endif %}<span class="tag">{{ t.action }}</span> {{ t.detail }}{% if t.variant %} (option {{ t.variant }}){% endif %}</li>{% endfor %}</ol>
+  {% if r.status in ("pending", "awaiting_input") %}
+  <form method="post" action="/revisions/{{ r.id }}/confirm" style="display:inline"><button>Confirm tasks</button></form>
+  <form method="post" action="/revisions/{{ r.id }}/reject" style="display:inline"><button>Reject (misread)</button></form>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+
 <h3>History</h3>
 <table>{% for e in reel.events %}<tr><td>{{ e.at.strftime("%d %b %H:%M") }}</td><td>{{ e.from_state }} &rarr; {{ e.to_state }}</td><td>{{ e.actor }}</td><td>{{ e.reason or "" }}</td></tr>{% endfor %}</table>
+{% if messages %}
+<h3>Messages</h3>
+<table>{% for m in messages %}<tr><td>{{ m.at.strftime("%d %b %H:%M") }}</td><td>{{ m.channel }}</td><td>{{ "→ client" if m.direction == "out" else "← client" }}</td><td>{{ m.kind }}</td><td class="meta">{{ m.body.text or "" }}</td></tr>{% endfor %}</table>
+{% endif %}
 {% endblock %}

@@ -44,10 +44,30 @@ transcription runs on CPU automatically.
 Devanagari romanisation, client glossary, caption grouping, SRT/ASS writers and Hinglish WER.
 It will move to its own public repo.
 
-## Approval channel
+## Client approvals (Week 5)
 
 WhatsApp Cloud API is the target (per-message fees accepted). Until it is verified and
-billed, approvals run on the Telegram Bot API (free) behind the same channel interface (Week 5).
+billed, approvals run on the Telegram Bot API (free). Both sit behind one channel interface;
+each client picks one (`approval_channel`).
+
+```powershell
+# once: put MINTFLOW_TELEGRAM_BOT_TOKEN in .env (from @BotFather)
+mintflow client-set --client brew --name "Brew Cafe" --channel telegram --contact "Riya"
+mintflow link-client --client brew      # prints a t.me link; the approver taps it once
+mintflow worker                         # keep running: bot replies + reminders
+mintflow send-review --reel 3           # or the "Send options to client" button at /reels/3
+mintflow metrics                        # approval hours and revision rounds per reel
+```
+
+The approver gets each option as a video, then buttons: Approve A/B/C, Request changes,
+Call me. Change requests can be text or a voice note in Hinglish; voice is transcribed
+locally, both are turned into timestamped tasks (rules parser, or a local Ollama model if
+`MINTFLOW_OLLAMA_MODEL` is set), and an editor confirms or rejects them at `/reels/<id>`.
+Unanswered reviews get a reminder at 24 h and a call flag at 48 h.
+
+WhatsApp: set the `MINTFLOW_WHATSAPP_*` values, expose `/webhooks/whatsapp` over HTTPS
+(Cloudflare Tunnel or ngrok free), and register it in the Meta app. The first message to a
+client outside a 24-hour window must be an approved template (paid).
 
 Shot analysis (Week 2) is deterministic: PySceneDetect finds cuts, then each take is split
 into runs of good or bad frames (blur, shake, dark, blown-out) using OpenCV metrics.

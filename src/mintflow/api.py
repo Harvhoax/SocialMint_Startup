@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -12,7 +12,16 @@ from mintflow import __version__
 from mintflow.config import get_settings
 from mintflow.db import make_engine, migrate, session_scope
 from mintflow.editplan import EditPlan
-from mintflow.models import Asset, Draft, EditPlanRecord, Reel, Shoot, Shot
+from mintflow.models import (
+    Asset,
+    Draft,
+    EditPlanRecord,
+    Message,
+    Reel,
+    RevisionRequest,
+    Shoot,
+    Shot,
+)
 
 settings = get_settings()
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -78,7 +87,69 @@ def reel_page(request: Request, reel_id: int, s: Session = Depends(db)):
         raise HTTPException(404, "Reel not found")
     drafts = s.scalars(select(Draft).join(EditPlanRecord).where(
         EditPlanRecord.reel_id == reel_id).order_by(EditPlanRecord.variant)).all()
-    return templates.TemplateResponse(request, "reel.html", {"reel": reel, "drafts": drafts})
+    revisions = s.scalars(select(RevisionRequest).where(RevisionRequest.reel_id == reel_id)
+                          .order_by(RevisionRequest.round.desc())).all()
+    messages = s.scalars(select(Message).where(Message.reel_id == reel_id)
+                         .order_by(Message.id.desc()).limit(30)).all()
+    return templates.TemplateResponse(request, "reel.html", {
+        "reel": reel, "drafts": drafts, "revisions": revisions, "messages": messages,
+        "client": reel.shoot.client})
+
+
+@app.post("/reels/{reel_id}/send")
+def reel_send(reel_id: int, s: Session = Depends(db)):
+    from mintflow.approvals import get_channel, send_for_review
+
+    reel = s.get(Reel, reel_id)
+    if reel is None:
+        raise HTTPException(404, "Reel not found")
+    try:
+        send_for_review(s, reel, get_channel(settings, reel.shoot.client.approval_channel),
+                        actor="editor:web")
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from None
+    return RedirectResponse(f"/reels/{reel_id}", status_code=303)
+
+
+@app.post("/revisions/{req_id}/{action}")
+def revision_resolve(req_id: int, action: str, s: Session = Depends(db)):
+    from mintflow.approvals import resolve_request
+
+    req = s.get(RevisionRequest, req_id)
+    if req is None or action not in ("confirm", "reject"):
+        raise HTTPException(404, "Not found")
+    try:
+        resolve_request(s, req, "editor:web", confirm=action == "confirm")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return RedirectResponse(f"/reels/{req.reel_id}", status_code=303)
+
+
+@app.get("/webhooks/whatsapp", response_class=PlainTextResponse)
+def whatsapp_verify(request: Request):
+    q = request.query_params
+    if (settings.whatsapp_verify_token and q.get("hub.mode") == "subscribe"
+            and q.get("hub.verify_token") == settings.whatsapp_verify_token):
+        return q.get("hub.challenge", "")
+    raise HTTPException(403, "Verification failed")
+
+
+@app.post("/webhooks/whatsapp")
+async def whatsapp_inbound(request: Request):
+    from mintflow.approvals import get_channel, handle_event
+    from mintflow.channels.whatsapp import parse_webhook, verify_signature
+
+    raw = await request.body()
+    if not settings.whatsapp_app_secret or not verify_signature(
+            settings.whatsapp_app_secret, raw, request.headers.get("x-hub-signature-256")):
+        raise HTTPException(401, "Bad signature")
+    channel = get_channel(settings, "whatsapp")
+    for ev in parse_webhook(await request.json()):
+        with session_scope(engine) as s:
+            result = handle_event(s, ev, channel, settings)
+        if result.reply:
+            channel.send_text(ev.chat_id, result.reply)
+    return {"ok": True}
 
 
 @app.post("/shots/{shot_id}/label/{value}", response_class=HTMLResponse)

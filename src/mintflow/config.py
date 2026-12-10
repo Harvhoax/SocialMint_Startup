@@ -14,6 +14,19 @@ class Settings(BaseSettings):
     proxy_height: int = 1920
     proxy_width: int = 1080
     proxy_fps: int = 30
+    # Approvals. Secrets come from .env only; never commit them.
+    telegram_bot_token: str | None = None
+    whatsapp_token: str | None = None
+    whatsapp_phone_number_id: str | None = None
+    whatsapp_app_secret: str | None = None
+    whatsapp_verify_token: str | None = None
+    agency_name: str = "SocialMint"
+    reminder_after_hours: float = 24.0
+    escalate_after_hours: float = 48.0
+    # Optional local LLM for feedback parsing (free): https://ollama.com
+    ollama_url: str = "http://127.0.0.1:11434"
+    ollama_model: str | None = None   # e.g. qwen2.5:3b ; unset = rules parser only
+    feedback_stt_model: str = "whisper-small"  # voice notes; switch after the bake-off
     fonts_dir: Path = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 
 
