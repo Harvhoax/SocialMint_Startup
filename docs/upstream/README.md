@@ -27,7 +27,7 @@ maintainer to agree before sending the pull request.
   MoneyPrinterTurbo** or against its test suite (`test/services/test_subtitle*.py`).
   Before the PR: clone the repo, apply with `git apply`, run its tests, generate one
   Hinglish video, and add a test for `_romanize_hinglish`.
-- `hinglish-captions` is not on PyPI yet. The PR should wait until it is, so
+- `hinglish-captions` is public at https://github.com/socialmint-studio/hinglish-captions but not on PyPI yet. The PR should wait until it is, so
   `pip install hinglish-captions` works for their users.
 
 ## Issue draft
@@ -50,7 +50,7 @@ maintainer to agree before sending the pull request.
 >    `model_size` setting.
 > 2. `[whisper] romanize_hinglish = true` to rewrite any Devanagari in the SRT as
 >    Roman-script Hinglish, keeping timings. This calls a small MIT library
->    (`hinglish-captions`) only if it is installed, so there is no new required dependency.
+>    (`hinglish-captions`, https://github.com/socialmint-studio/hinglish-captions) only if it is installed, so there is no new required dependency.
 >
 > I have a patch of about 25 lines with a config example, and can add tests. Would you
 > accept a PR along these lines, or prefer a different shape (e.g. a generic subtitle
@@ -58,8 +58,8 @@ maintainer to agree before sending the pull request.
 
 ## To submit
 
-1. Decide which GitHub account opens the issue and PR (a SocialMint organisation account is
-   better for the pitch than a personal one).
-2. Publish `packages/hinglish-captions` as its own public repo and on PyPI (both free).
+1. Done: the library is public under the `socialmint-studio` organisation. The issue and PR
+   are opened by a member's account; mention the organisation in the text.
+2. Publish it on PyPI (free; needs a PyPI account).
 3. Open the issue above; wait for a reply.
 4. Fork, apply the patch, run the tests, add a test, open the PR, and link the issue.

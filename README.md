@@ -215,6 +215,13 @@ mintflow preflight-model            # how much it has learned, and whether it is
   so. CPU only (OpenCV + NumPy): no PyTorch download, no paid API.
 - The client still chooses. The pick helps the editor decide what to fix or lead with.
 
+## Hinglish captions library
+
+`packages/hinglish-captions` is published on its own at
+https://github.com/socialmint-studio/hinglish-captions (MIT). Change it here, then
+mirror it: `git subtree split --prefix=packages/hinglish-captions -b hc && git push
+https://github.com/socialmint-studio/hinglish-captions.git hc:main && git branch -D hc`.
+
 ## Layout
 
 - `src/mintflow/editplan.py` - edit plan schema (AI output, renderer input)

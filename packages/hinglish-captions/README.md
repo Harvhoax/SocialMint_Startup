@@ -20,7 +20,8 @@ The text tools have no dependencies. Speech-to-text needs `faster-whisper`.
 ## Install
 
 ```bash
-pip install "hinglish-captions[transcribe]"     # from a checkout: pip install -e ".[transcribe]"
+pip install "git+https://github.com/socialmint-studio/hinglish-captions#egg=hinglish-captions[transcribe]"
+# PyPI release coming; from a checkout: pip install -e ".[transcribe]"
 ```
 
 ## Use
