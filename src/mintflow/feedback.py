@@ -35,24 +35,31 @@ APPROVE_WORDS = re.compile(
     r"^\s*(ok(ay)?|done|perfect|approved?|go ahead|post (it|kar ?do)|sahi hai|badhiya|"
     r"mast|theek hai|thik hai|chalega|👍|✅)\W*\s*$", re.I)
 
-# (pattern, action). Order matters: first hit per sentence wins.
+# (pattern, action). A sentence can carry several asks ("replace it, thoda enhance karo"),
+# so every matching action becomes a task. Patterns include the sound-alike spellings that
+# speech-to-text produces when English words in Hindi speech are written in Hindi script
+# and romanised back ("blurry" -> "balri", "replace" -> "riphaeen", "hata do" -> "atado").
 RULES: list[tuple[re.Pattern, str]] = [
-    (re.compile(r"\b(music|song|gaana|gana|audio|track|bgm)\b", re.I), "change_music"),
-    (re.compile(r"\b(caption|subtitle|text|spelling|likha|likhna)\b", re.I), "change_caption"),
+    (re.compile(r"\b(music|song|gaana|gana|audio|track|bgm|myuzik|gaane)\w*", re.I),
+     "change_music"),
+    (re.compile(r"\b(caption|subtitle|text|spelling|likha|likhna|kaipshan)\w*", re.I),
+     "change_caption"),
     (re.compile(r"\b(price|offer|code|discount|rate|₹|rs\.?)\b", re.I), "change_text"),
-    (re.compile(r"\b(colou?r|bright|dark|andhera|roshni|filter|warm)\w*", re.I), "colour"),
-    (re.compile(r"\b(slow|fast|speed|jaldi|dheere)\w*", re.I), "speed"),
-    (re.compile(r"\b(replace|swap|instead|badal|change the (shot|clip))\b", re.I),
-     "replace_shot"),
-    (re.compile(r"\b(cut|remove|delete|hata|hatao|nikal|nikalo|drop|blurry|shaky)\w*",
-                re.I), "remove_shot"),
+    (re.compile(r"\b(colou?r|bright|dark|andhera|roshni|filter|warm|enhan|enaen|inhen|"
+                r"saaf|clear)\w*", re.I), "colour"),
+    (re.compile(r"\b(slow|fast|speed|jaldi|dheere|tez)\w*", re.I), "speed"),
+    (re.compile(r"\b(replac|riplac|riplae|riphae|ripley|swap|instead|badal|"
+                r"change the (shot|clip))\w*", re.I), "replace_shot"),
+    (re.compile(r"\b(cut|remove|delete|hata|hatao|atad|atao|nikal|nikalo|drop|blur|balr|"
+                r"blar|shaky|shek)\w*", re.I), "remove_shot"),
     (re.compile(r"\b(short|chhota|lamba|long|trim)\w*", re.I), "trim"),
     (re.compile(r"\b(first|pehle|start with|end with|last me|order)\b", re.I), "reorder"),
 ]
 TIME = re.compile(
-    r"(?:(\d{1,2}):(\d{2}))"                         # 0:07
-    r"|(?:(\d{1,3}(?:\.\d)?)\s*(?:s|sec|secs|second|seconds)\b)"   # 7 sec
+    r"(?:\b(\d{1,2})\s*[:.]\s*(\d{2})\b)"            # 0:07, 0.07, "0 .07" (transcripts)
+    r"|(?:(\d{1,3}(?:\.\d)?)\s*(?:s|sec|secs|second|seconds|sekend|sekan)\w*)"  # 7 sec
     r"|(?:(\d{1,3})\s*(?:th|st|nd|rd)?\s*second)", re.I)
+SPLIT = re.compile(r"(?<=[.!?\n])\s+(?=\D)|[,\s]+(?:aur|and|also|phir|plus)[,\s]+", re.I)
 VARIANT = re.compile(r"\b(?:option|variant|version|video)\s*([abc])\b|\b([abc])\s*(?:wala|wali)\b",
                      re.I)
 
@@ -73,13 +80,19 @@ def parse_rules(text: str) -> ParsedFeedback:
     vm = VARIANT.search(text)
     variant = (vm.group(1) or vm.group(2)).upper() if vm else None
     tasks = []
-    for sentence in re.split(r"(?<=[.!?\n])\s+|\s+(?:aur|and|also|phir)\s+", text):
+    for sentence in SPLIT.split(text):
         sentence = sentence.strip(" .,-")
         if len(sentence) < 3:
             continue
-        action = next((a for p, a in RULES if p.search(sentence)), "other")
-        tasks.append(EditTask(at_s=_time(sentence), action=action, detail=sentence[:300],
-                              variant=variant))
+        hits = sorted((m.start(), a) for p, a in RULES if (m := p.search(sentence)))
+        actions = list(dict.fromkeys(a for _, a in hits))  # in the order the client said
+        if "replace_shot" in actions and "remove_shot" in actions:
+            actions.remove("remove_shot")  # "replace" implies the old shot goes
+        if "change_music" in actions and "speed" in actions:
+            actions.remove("speed")  # "music thoda slow karo" is one ask about the music
+        for action in actions or ["other"]:
+            tasks.append(EditTask(at_s=_time(sentence), action=action, detail=sentence[:300],
+                                  variant=variant))
     return ParsedFeedback(tasks=tasks or [EditTask(action="other", detail=text[:300])])
 
 

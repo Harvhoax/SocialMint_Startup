@@ -22,6 +22,15 @@ def test_seconds_and_caption():
     assert [(t.at_s, t.action) for t in p.tasks] == [(12, "change_caption"), (None, "change_text")]
 
 
+def test_real_voice_note_transcript():
+    # Exact whisper-small output from the first live Telegram test (10 Dec 2026)
+    heard = ("jo 0 .03 sekenvala balri shot hai, vo atado and, 0 .07 vala shot riphaeen "
+             "kardo toda enaens kardo.")
+    p = parse_rules(heard)
+    assert [(t.at_s, t.action) for t in p.tasks] == [
+        (3, "remove_shot"), (7, "replace_shot"), (7, "colour")]
+
+
 def test_unknown_goes_to_other():
     p = parse_rules("hmm not sure about this vibe")
     assert p.tasks[0].action == "other"

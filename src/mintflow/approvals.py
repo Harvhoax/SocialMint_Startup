@@ -151,12 +151,21 @@ def voice_to_text(channel: Channel, ev: InboundEvent, settings: Settings,
     return t.text, raw
 
 
+ACTION_LABELS = {
+    "remove_shot": "Remove shot", "replace_shot": "Replace shot", "trim": "Trim",
+    "reorder": "Reorder", "change_caption": "Fix caption", "change_music": "Change music",
+    "change_text": "Change text/price", "colour": "Improve look/colour",
+    "speed": "Change speed", "other": "Note",
+}
+
+
 def summarise_tasks(tasks: list[dict]) -> str:
     lines = []
     for i, t in enumerate(tasks, 1):
-        at = f"{int(t['at_s']) // 60}:{int(t['at_s']) % 60:02d} " if t.get("at_s") is not None \
-            else ""
-        lines.append(f"{i}. {at}{t['detail']}")
+        at = f" at {int(t['at_s']) // 60}:{int(t['at_s']) % 60:02d}" \
+            if t.get("at_s") is not None else ""
+        label = ACTION_LABELS.get(t["action"], t["action"])
+        lines.append(f"{i}. {label}{at} (“{t['detail']}”)")
     return "\n".join(lines)
 
 
