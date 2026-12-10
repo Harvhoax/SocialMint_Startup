@@ -4,8 +4,9 @@
 <h2>{{ shoot.label }}</h2>
 <p>
   {% if only_usable %}<a href="?">Show all shots</a>{% else %}<a href="?only_usable=true">Show usable only</a>{% endif %}
-  &middot; Click a thumbnail to play the shot. Keep/Drop labels train the analyzer.
+  &middot; Click a thumbnail to play the shot. Keep/Drop labels train the analyzer and steer drafts.
 </p>
+{% if reels %}<p>Reels: {% for r in reels %}<a href="/reels/{{ r.id }}">{{ r.title }} #{{ r.id }}</a> <span class="tag">{{ r.state }}</span> {% endfor %}</p>{% endif %}
 {% for asset in assets %}
   <h3>{{ asset.original_name }}
     <small class="meta">{{ "%.1f"|format(asset.duration_s or 0) }}s &middot; {{ asset.width }}×{{ asset.height }}

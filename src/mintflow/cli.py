@@ -192,5 +192,50 @@ def captions(
             typer.echo(f"Preview {out}")
 
 
+@app.command()
+def draft(
+    shoot: int = typer.Option(..., help="Shoot id (analyzed)"),
+    title: str = typer.Option("Reel", help="Reel title"),
+    duration: float = typer.Option(18.0, help="Target length in seconds"),
+    music: Path | None = typer.Option(None, exists=True, dir_okay=False,
+                                      help="Royalty-free music file (beats are snapped)"),
+    model: str | None = typer.Option(None, help="Transcript model for captions, e.g. "
+                                                "hinglish-prime"),
+    style: Path | None = typer.Option(None, exists=True, dir_okay=False,
+                                      help="Caption style JSON"),
+    offer: str | None = typer.Option(None, help="Offer code shown at the end"),
+    closing: str | None = typer.Option(None, help="Closing card text"),
+    variants: int = typer.Option(3, min=1, max=5),
+) -> None:
+    """Plan and render draft variants of a reel from an analyzed shoot."""
+    from mintflow.drafting import create_drafts
+    from mintflow.planner import PlanRequest
+    from mintflow.speech import load_style
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    beats: list[float] = []
+    if music:
+        from mintflow.media.beats import beat_times
+
+        beats = beat_times(music)
+        typer.echo(f"Music: {len(beats)} beats detected")
+    req = PlanRequest(target_s=duration, beats=beats, music_track=str(music) if music else None,
+                      offer_code=offer, closing_text=closing)
+    with session_scope(engine) as s:
+        sh = s.get(Shoot, shoot)
+        if sh is None:
+            raise typer.BadParameter(f"Shoot {shoot} not found")
+        if not any(a.shots for a in sh.assets):
+            raise typer.BadParameter(f"Shoot {shoot} not analyzed; run mintflow analyze")
+        reel, outs = create_drafts(s, sh, settings, req, load_style(style), model, title,
+                                   variants)
+        typer.echo(f"Reel {reel.id} '{title}' -> {reel.state}")
+        for o in outs:
+            typer.echo(f"  {o.variant} ({o.strategy}): {o.duration_s:.1f}s rendered in "
+                       f"{o.render_s:.0f}s\n     {o.video}\n     {o.fcpxml}")
+
+
 if __name__ == "__main__":
     app()

@@ -25,8 +25,17 @@ mintflow eval-shots                   # precision/recall vs your Keep/Drop click
 mintflow transcribe --shoot 1 --model hinglish-prime --glossary eval\glossary.example.json
 mintflow bakeoff --models whisper-small,hinglish-prime
 mintflow captions --asset 1 --model hinglish-prime --style eval\caption_style.example.json --burn
+mintflow draft --shoot 1 --title "Opening week" --duration 18 --music track.mp3 `
+  --model hinglish-prime --style eval\caption_style.example.json --offer CHMB10
 pytest
 ```
+
+`draft` plans three variants (A punchy, B story, C speech-led), each opening on a different
+hook, cuts snapped to the music's beats, and renders 1080x1920 H.264 MP4s from the original
+footage, plus an `.fcpxml` timeline (import into DaVinci Resolve) and `.srt` per variant.
+Review them at `/reels/<id>` in the web UI. Speech clips always start at a sentence;
+visual clips that would carry half a sentence are muted under the music.
+Music must be royalty-free or licensed for commercial Instagram use.
 
 GPU (optional): `uv pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"`. Without them
 transcription runs on CPU automatically.

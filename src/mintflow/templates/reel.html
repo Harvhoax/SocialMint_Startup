@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ reel.title }} · MintFlow{% endblock %}
+{% block content %}
+<p><a href="/shoots/{{ reel.shoot_id }}">&larr; Shoot</a></p>
+<h2>{{ reel.title }} <span class="tag">{{ reel.state }}</span></h2>
+<p class="meta">Editor: open the .fcpxml in DaVinci Resolve (File &rsaquo; Import &rsaquo; Timeline) to finish a variant with the original footage. Import the .srt for captions.</p>
+<div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));">
+  {% for d in drafts %}
+  <div class="shot">
+    <video src="{{ media_url(d.video_path) }}" controls preload="metadata"></video>
+    <div class="meta"><b>{{ d.edit_plan.variant }}</b> &middot; {{ d.edit_plan.strategy }} &middot; {{ "%.1f"|format(d.duration_s) }}s &middot; {{ d.edit_plan.plan.clips|length }} clips</div>
+    <div class="meta"><a href="{{ media_url(d.video_path) }}" download>MP4</a> &middot; <a href="{{ media_url(d.fcpxml_path) }}" download>FCPXML</a> &middot; <a href="{{ media_url(d.captions_path) }}" download>SRT</a></div>
+  </div>
+  {% endfor %}
+</div>
+<h3>History</h3>
+<table>{% for e in reel.events %}<tr><td>{{ e.at.strftime("%d %b %H:%M") }}</td><td>{{ e.from_state }} &rarr; {{ e.to_state }}</td><td>{{ e.actor }}</td><td>{{ e.reason or "" }}</td></tr>{% endfor %}</table>
+{% endblock %}

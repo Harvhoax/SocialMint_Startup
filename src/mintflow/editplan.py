@@ -23,7 +23,8 @@ class Clip(BaseModel):
     out_s: float = Field(gt=0)
     role: ClipRole = ClipRole.BODY
     speed: float = Field(default=1.0, gt=0.25, le=4.0)
-    crop: Literal["auto", "center", "none"] = "auto"
+    crop: Literal["auto", "center", "none"] = "auto"  # auto/center fill 9:16; none = pad
+    keep_audio: bool = True  # use the clip's own sound (speech, sizzle); music mixes under it
 
     @model_validator(mode="after")
     def _ordered(self) -> "Clip":
@@ -36,11 +37,18 @@ class Clip(BaseModel):
         return (self.out_s - self.in_s) / self.speed
 
 
+class CaptionWord(BaseModel):
+    text: str
+    start_s: float = Field(ge=0)
+    end_s: float = Field(ge=0)
+
+
 class Caption(BaseModel):
     start_s: float = Field(ge=0)
     end_s: float = Field(gt=0)
     text: str = Field(min_length=1, max_length=120)
     style: str = "default"
+    words: list[CaptionWord] = []  # reel-time word timings for karaoke highlight
 
     @model_validator(mode="after")
     def _ordered(self) -> "Caption":
@@ -57,8 +65,9 @@ class Overlay(BaseModel):
 
 
 class Audio(BaseModel):
-    track: str | None = None
-    duck_under_speech: bool = True
+    track: str | None = None            # path to a licensed / royalty-free music file
+    music_gain_db: float = Field(default=-14, ge=-40, le=0)
+    duck_under_speech: bool = True      # lower music while clip audio is loud
 
 
 class EditPlan(BaseModel):

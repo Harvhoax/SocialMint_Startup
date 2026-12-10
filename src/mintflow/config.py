@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     proxy_height: int = 1920
     proxy_width: int = 1080
     proxy_fps: int = 30
+    fonts_dir: Path = Path(__file__).resolve().parents[2] / "assets" / "fonts"
 
 
 @lru_cache

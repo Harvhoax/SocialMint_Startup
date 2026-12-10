@@ -12,7 +12,7 @@ from mintflow import __version__
 from mintflow.config import get_settings
 from mintflow.db import make_engine, migrate, session_scope
 from mintflow.editplan import EditPlan
-from mintflow.models import Asset, Shoot, Shot
+from mintflow.models import Asset, Draft, EditPlanRecord, Reel, Shoot, Shot
 
 settings = get_settings()
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -65,8 +65,20 @@ def shoot_page(request: Request, shoot_id: int, only_usable: bool = False,
         raise HTTPException(404, "Shoot not found")
     assets = s.scalars(select(Asset).where(Asset.shoot_id == shoot_id)
                        .options(selectinload(Asset.shots))).all()
+    reels = s.scalars(select(Reel).where(Reel.shoot_id == shoot_id)
+                      .order_by(Reel.id.desc())).all()
     return templates.TemplateResponse(request, "shoot.html", {
-        "shoot": shoot, "assets": assets, "only_usable": only_usable})
+        "shoot": shoot, "assets": assets, "only_usable": only_usable, "reels": reels})
+
+
+@app.get("/reels/{reel_id}", response_class=HTMLResponse)
+def reel_page(request: Request, reel_id: int, s: Session = Depends(db)):
+    reel = s.get(Reel, reel_id)
+    if reel is None:
+        raise HTTPException(404, "Reel not found")
+    drafts = s.scalars(select(Draft).join(EditPlanRecord).where(
+        EditPlanRecord.reel_id == reel_id).order_by(EditPlanRecord.variant)).all()
+    return templates.TemplateResponse(request, "reel.html", {"reel": reel, "drafts": drafts})
 
 
 @app.post("/shots/{shot_id}/label/{value}", response_class=HTMLResponse)

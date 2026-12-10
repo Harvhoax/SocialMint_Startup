@@ -161,6 +161,24 @@ class EditPlanRecord(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     reel_id: Mapped[int] = mapped_column(ForeignKey("reels.id"))
     version: Mapped[int] = mapped_column(Integer)
+    variant: Mapped[str] = mapped_column(String(20), default="A")
+    strategy: Mapped[str | None] = mapped_column(String(40))
     plan: Mapped[dict] = mapped_column(JSON)
     author: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reel: Mapped["Reel"] = relationship()
+
+
+class Draft(Base):
+    """A rendered file for one edit plan, plus the timeline the editor opens."""
+
+    __tablename__ = "drafts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    edit_plan_id: Mapped[int] = mapped_column(ForeignKey("edit_plans.id"), index=True)
+    video_path: Mapped[str] = mapped_column(String(800))
+    fcpxml_path: Mapped[str | None] = mapped_column(String(800))
+    captions_path: Mapped[str | None] = mapped_column(String(800))
+    duration_s: Mapped[float] = mapped_column(Float)
+    render_seconds: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    edit_plan: Mapped[EditPlanRecord] = relationship()
