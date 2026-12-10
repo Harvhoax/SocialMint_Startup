@@ -1,0 +1,10 @@
+{
+  "items": [
+    {"name": "Cold Coffee", "price": 180, "category": "drinks", "signature": true, "visual": "pour"},
+    {"name": "Classic Bun Maska", "price": 90, "category": "food", "signature": true, "visual": "slice"},
+    {"name": "Combo", "price": 249, "category": "food"},
+    {"name": "Masala Chai", "price": 60, "category": "drinks", "visual": "steam"},
+    {"name": "Cheese Toastie", "price": 160, "category": "food", "signature": true, "visual": "stretch"},
+    {"name": "Brownie", "price": 120, "category": "dessert", "visual": "drizzle"}
+  ]
+}

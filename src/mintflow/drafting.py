@@ -66,12 +66,13 @@ def apply_kit(req: PlanRequest, style: CaptionStyle | None,
 
 def create_drafts(session: Session, shoot: Shoot, settings: Settings, req: PlanRequest,
                   style: CaptionStyle | None, transcript_model: str | None, title: str,
-                  n_variants: int = 3) -> tuple[Reel, list[DraftOutput]]:
+                  n_variants: int = 3, idea: str | None = None
+                  ) -> tuple[Reel, list[DraftOutput]]:
     kit = get_kit(session, shoot.client)
     req, style = apply_kit(req, style, kit)
     infos = shot_infos(session, shoot, transcript_model)
 
-    reel = Reel(shoot=shoot, title=title)
+    reel = Reel(shoot=shoot, title=title, idea=idea)
     session.add(reel)
     reel.transition(ReelState.ANALYZED, actor="system", reason="shots analyzed")
     session.flush()

@@ -55,6 +55,8 @@ class Shoot(Base):
     label: Mapped[str] = mapped_column(String(200))
     shot_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     consent_on_file: Mapped[bool] = mapped_column(Boolean, default=False)
+    brief_id: Mapped[int | None] = mapped_column(
+        ForeignKey("shoot_briefs.id", name="fk_shoots_brief"))
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     client: Mapped[Client] = relationship(back_populates="shoots")
@@ -139,6 +141,7 @@ class Reel(Base):
     client_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reminders_sent: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     call_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    idea: Mapped[str | None] = mapped_column(String(40))  # brief idea key, for the visit loop
     shoot: Mapped[Shoot] = relationship()
     events: Mapped[list["ReelEvent"]] = relationship(
         back_populates="reel", order_by="ReelEvent.id"
@@ -407,3 +410,16 @@ class WorkLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     note: Mapped[str | None] = mapped_column(String(300))
     reel: Mapped[Reel] = relationship()
+
+
+class ShootBrief(Base):
+    """A planned shoot: reel ideas, shot list and schedule (mintflow.brief.Brief as JSON)."""
+
+    __tablename__ = "shoot_briefs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    shoot_date: Mapped[str] = mapped_column(String(10))   # YYYY-MM-DD, local date
+    data: Mapped[dict] = mapped_column(JSON)
+    author: Mapped[str] = mapped_column(String(60))       # rules-v1 or ollama:<model>
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    client: Mapped[Client] = relationship()

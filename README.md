@@ -154,6 +154,27 @@ posting is blocked without footage consent), `log-time` on every reel, run
 (baseline vs MintFlow; only cafes with results consent). `mintflow backup` copies the
 database safely and keeps the last 14.
 
+## Shoot-brief copilot (Week 10)
+
+One visit, a month of reels. From the menu (`eval/menu.example.json`: items, prices,
+signature dishes, the moment that looks good on camera) and the shoot date:
+
+```powershell
+mintflow brief --client brew --menu menu.json --date 2026-12-14 --start 08:30 --reels 6 --opening 2026-12-20 --out brief.md
+```
+
+- Reel ideas with a Hinglish hook, the shots each needs, lines to say and a caption draft;
+  a merged shot list; and a timed schedule ordered by light (exterior first, food by the
+  window, counter, seating last). Printable at `/briefs/<id>`.
+- Before opening day the countdown reel comes first. People shots appear only with
+  `--people` (signed releases). Menu prices that differ from the brand kit, and any hook or
+  caption that would fail the brand check, are flagged before the shoot.
+- **Visit loop:** ingest with `--brief <id>` and draft with `--idea <key>`. Ideas are then
+  ranked by counter visits earlier published reels of the same idea brought in: this cafe
+  first, other cafes as a fallback.
+- With `MINTFLOW_OLLAMA_MODEL` set, a local model may rewrite hooks; output is validated
+  and brand-checked, and the rules version is kept if anything looks wrong.
+
 ## Layout
 
 - `src/mintflow/editplan.py` - edit plan schema (AI output, renderer input)

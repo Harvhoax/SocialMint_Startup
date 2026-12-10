@@ -201,3 +201,16 @@ def pilot_page(request: Request, share: bool = False, s: Session = Depends(db)):
 
     rep = pilot_report(s, Path("eval/baseline.csv"), share)
     return templates.TemplateResponse(request, "pilot.html", {"rep": rep, "share": share})
+
+
+@app.get("/briefs/{brief_id}", response_class=HTMLResponse)
+def brief_page(brief_id: int, request: Request, s: Session = Depends(db)):
+    from mintflow.brief import Brief
+    from mintflow.models import ShootBrief
+
+    row = s.get(ShootBrief, brief_id)
+    if row is None:
+        raise HTTPException(404, "Brief not found")
+    b = Brief.model_validate(row.data)
+    return templates.TemplateResponse(request, "brief.html", {
+        "b": b, "row": row, "shots": {x.key: x for x in b.shots}})

@@ -27,6 +27,7 @@ def ingest(
     label: str = typer.Option(..., help="Shoot label, e.g. 'Chembur cafe visit 1'"),
     consent: bool = typer.Option(False, help="Signed consent for this footage is on file"),
     no_proxy: bool = typer.Option(False, help="Skip proxy rendering (faster)"),
+    brief: int | None = typer.Option(None, help="Shoot brief id this footage was shot for"),
 ) -> None:
     """Ingest a folder of raw footage as a new shoot."""
     settings = get_settings()
@@ -37,7 +38,7 @@ def ingest(
         if c is None:
             c = Client(name=client, slug=client)
             s.add(c)
-        shoot = Shoot(client=c, label=label, consent_on_file=consent)
+        shoot = Shoot(client=c, label=label, consent_on_file=consent, brief_id=brief)
         s.add(shoot)
         s.flush()
         report = ingest_folder(s, shoot, folder, settings, make_proxies=not no_proxy)
@@ -207,6 +208,8 @@ def draft(
     offer: str | None = typer.Option(None, help="Offer code shown at the end"),
     closing: str | None = typer.Option(None, help="Closing card text"),
     variants: int = typer.Option(3, min=1, max=5),
+    idea: str | None = typer.Option(None, help="Brief idea key, e.g. signature:cold_coffee "
+                                               "(lets the brief learn what brings visits)"),
 ) -> None:
     """Plan and render draft variants of a reel from an analyzed shoot."""
     from mintflow.drafting import create_drafts
@@ -231,7 +234,7 @@ def draft(
         if not any(a.shots for a in sh.assets):
             raise typer.BadParameter(f"Shoot {shoot} not analyzed; run mintflow analyze")
         reel, outs = create_drafts(s, sh, settings, req, load_style(style) if style else None,
-                                   model, title, variants)
+                                   model, title, variants, idea)
         typer.echo(f"Reel {reel.id} '{title}' -> {reel.state}")
         for o in outs:
             typer.echo(f"  {o.variant} ({o.strategy}): {o.duration_s:.1f}s rendered in "
@@ -942,6 +945,59 @@ def backup(keep: int = typer.Option(14, help="How many backups to keep")) -> Non
     for f in old:
         f.unlink()
     typer.echo(f"Backup: {dst} ({dst.stat().st_size / 1e6:.1f} MB); removed {len(old)} old")
+
+
+@app.command("brief")
+def brief_cmd(
+    client: str = typer.Option(..., help="Client slug"),
+    menu: Path = typer.Option(..., exists=True, dir_okay=False,
+                              help="Menu JSON (see eval/menu.example.json)"),
+    date_: str = typer.Option(..., "--date", help="Shoot date, YYYY-MM-DD"),
+    start: str = typer.Option("09:00", help="Start time, HH:MM"),
+    reels: int = typer.Option(6, min=1, max=12, help="Reels to plan from this visit"),
+    opening: str | None = typer.Option(None, help="Opening date, YYYY-MM-DD, if not open yet"),
+    people: bool = typer.Option(False, help="Staff/customers may appear (releases signed)"),
+    out: Path | None = typer.Option(None, help="Write the brief as Markdown here"),
+) -> None:
+    """Plan a shoot: reel ideas, shot list and a timed schedule, ranked by past visits."""
+    import json
+    from datetime import date
+
+    from mintflow.brand import get_kit
+    from mintflow.brief import (
+        BriefRequest,
+        Menu,
+        idea_performance,
+        make_brief,
+        rewrite_hooks,
+        to_markdown,
+    )
+    from mintflow.models import ShootBrief
+
+    settings = get_settings()
+    engine = make_engine()
+    migrate(engine)
+    m = Menu.model_validate(json.loads(menu.read_text(encoding="utf-8")))
+    with session_scope(engine) as s:
+        c = _client(s, client)
+        req = BriefRequest(cafe=c.name, area=c.area, shoot_date=date.fromisoformat(date_),
+                           start=start, reels=reels, people_consent=people,
+                           opening_date=date.fromisoformat(opening) if opening else None)
+        b = make_brief(req, m, get_kit(s, c), idea_performance(s, c.id), idea_performance(s))
+        if settings.ollama_model:
+            b = rewrite_hooks(b, settings.ollama_url, settings.ollama_model)
+        row = ShootBrief(client_id=c.id, shoot_date=date_, data=b.model_dump(mode="json"),
+                         author=b.author)
+        s.add(row)
+        s.flush()
+        brief_id = row.id
+    md = to_markdown(b)
+    if out:
+        out.write_text(md, encoding="utf-8")
+    typer.echo(md)
+    typer.echo(f"Brief {brief_id} saved. Printable: http://127.0.0.1:8000/briefs/{brief_id}\n"
+               f"After the shoot: mintflow ingest <folder> --client {client} --label ... "
+               f"--brief {brief_id}; draft each reel with --idea <key>.")
 
 
 if __name__ == "__main__":

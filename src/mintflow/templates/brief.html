@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Brief {{ row.id }} · {{ b.request.cafe }}{% endblock %}
+{% block content %}
+<style>@media print { header, .noprint { display: none } body { background: #fff } }</style>
+<h2>Shoot brief: {{ b.request.cafe }}{% if b.request.area %}, {{ b.request.area }}{% endif %}</h2>
+<p class="meta">{{ b.request.shoot_date.strftime("%A %d %b %Y") }}, start {{ b.request.start }} &middot; {{ b.ideas|length }} reels &middot; {{ b.shots|length }} shots &middot; {{ b.author }} <button class="noprint" onclick="print()">Print</button></p>
+{% if b.warnings %}<div class="shot" style="border-color:#c9372c"><b>Check first</b><ul>{% for w in b.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
+<h3>Schedule</h3>
+<table>{% for s in b.schedule %}<tr><td><b>{{ s.start }}–{{ s.end }}</b></td><td>{{ s.what }}</td><td class="meta">{{ s.shots|join(", ") }}</td></tr>{% endfor %}</table>
+<h3>Shot list</h3>
+<table><tr><th>✓</th><th>Shot</th><th>Where</th><th>Framing</th><th>Capture</th><th>What</th></tr>
+{% for s in b.shots %}<tr><td>☐</td><td><code>{{ s.key }}</code></td><td>{{ s.location }}</td><td>{{ s.framing }}</td><td>{{ s.seconds }}s</td><td>{{ s.what }}{% if s.needs_people %} <span class="tag no">release needed</span>{% endif %}</td></tr>{% endfor %}</table>
+<h3>Reels</h3>
+{% for i in b.ideas %}
+<div class="shot" style="margin-bottom:10px">
+  <b>{{ loop.index }}. {{ i.title }}</b> <span class="meta">~{{ i.target_s }}s &middot; idea key <code>{{ i.key }}</code></span>
+  <p style="font-size:16px">“{{ i.hook }}”</p>
+  <p class="meta">{{ i.why }}{% if i.evidence %} <span class="tag ok">{{ i.evidence }}</span>{% endif %}</p>
+  <p class="meta">Shots: {% for k in i.shots if k in shots %}<code>{{ k }}</code> {% endfor %}</p>
+  {% if i.say %}<p class="meta">Lines to say: {% for x in i.say %}“{{ x }}” {% endfor %}</p>{% endif %}
+  <p class="meta">Caption draft: {{ i.caption }}</p>
+</div>
+{% endfor %}
+<p class="meta">Phone: 4K 30fps, exposure and focus locked, clean the lens, hold each shot 5 s longer than you think.</p>
+{% endblock %}
