@@ -175,6 +175,27 @@ mintflow brief --client brew --menu menu.json --date 2026-12-14 --start 08:30 --
 - With `MINTFLOW_OLLAMA_MODEL` set, a local model may rewrite hooks; output is validated
   and brand-checked, and the rules version is kept if anything looks wrong.
 
+## Opening day in a box (Week 11)
+
+```powershell
+mintflow opening-plan --client brew --opening 2027-01-04 --menu menu.json [--people]
+mintflow campaign --campaign 3            # or /campaigns/3: live status and risks
+mintflow campaign-ics --campaign 3 --out opening.ics   # import into the team calendar
+mintflow draft --shoot N --slot 41        # a reel for that planned post
+mintflow schedule --reel R --caption "..."   # no --at: uses the planned post time
+```
+
+- 14 posts from three weeks before opening to one week after (teasers, behind the scenes,
+  launch day morning and evening, week one), fed by three shoots (setup, menu tasting,
+  opening day). Each shoot gets a brief limited to the ideas its posts need.
+- Every post is fed by a shoot that leaves a day to edit and approve. Starting late?
+  Missed shoots move to tomorrow, and posts that can't be made in time are dropped with a
+  note, not squeezed in. The setup shoot is only useful before opening.
+- Reaction posts need `--people` (signed releases); otherwise they become ambience reels.
+- Status is read from each post's reel (to draft, editor, with client, approved, scheduled,
+  live), and posts likely to miss their time are flagged ("not drafted and due within 2 days").
+- `campaign-approve` records the client's sign-off on the plan; `slot-skip` drops a post.
+
 ## Layout
 
 - `src/mintflow/editplan.py` - edit plan schema (AI output, renderer input)

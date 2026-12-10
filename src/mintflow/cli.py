@@ -210,6 +210,8 @@ def draft(
     variants: int = typer.Option(3, min=1, max=5),
     idea: str | None = typer.Option(None, help="Brief idea key, e.g. signature:cold_coffee "
                                                "(lets the brief learn what brings visits)"),
+    slot: int | None = typer.Option(None, help="Campaign post slot this reel is for "
+                                               "(sets idea and title, links progress)"),
 ) -> None:
     """Plan and render draft variants of a reel from an analyzed shoot."""
     from mintflow.drafting import create_drafts
@@ -231,10 +233,23 @@ def draft(
         sh = s.get(Shoot, shoot)
         if sh is None:
             raise typer.BadParameter(f"Shoot {shoot} not found")
+        slot_row = None
+        if slot is not None:
+            from mintflow.models import CampaignSlot
+
+            slot_row = s.get(CampaignSlot, slot)
+            if slot_row is None or slot_row.kind != "post":
+                raise typer.BadParameter(f"No campaign post slot {slot}")
+            if slot_row.campaign.client_id != sh.client_id:
+                raise typer.BadParameter("That slot belongs to another client")
+            idea = idea or slot_row.idea
+            title = slot_row.title if title == "Reel" else title
         if not any(a.shots for a in sh.assets):
             raise typer.BadParameter(f"Shoot {shoot} not analyzed; run mintflow analyze")
         reel, outs = create_drafts(s, sh, settings, req, load_style(style) if style else None,
                                    model, title, variants, idea)
+        if slot_row is not None:
+            slot_row.reel_id = reel.id
         typer.echo(f"Reel {reel.id} '{title}' -> {reel.state}")
         for o in outs:
             typer.echo(f"  {o.variant} ({o.strategy}): {o.duration_s:.1f}s rendered in "
@@ -551,7 +566,8 @@ def ig_connect(
 def schedule(
     reel: int = typer.Option(..., help="Approved reel id"),
     caption: str = typer.Option(..., help="Post text (offer line, footer and hashtags are added)"),
-    at: str | None = typer.Option(None, help="When, e.g. 2026-12-12T18:30 (IST). Default: now"),
+    at: str | None = typer.Option(None, help="When, e.g. 2026-12-12T18:30 (IST). Default: "
+                                             "the campaign slot's time, else now"),
     manual: bool = typer.Option(False, help="A person posts it (no API)"),
     no_feed: bool = typer.Option(False, help="Reels tab only, not the main grid"),
 ) -> None:
@@ -567,8 +583,15 @@ def schedule(
         r = s.get(Reel, reel)
         if r is None:
             raise typer.BadParameter(f"No reel {reel}")
+        when = _when(at)
+        if at is None:
+            from mintflow.models import CampaignSlot
+
+            planned = s.scalar(select(CampaignSlot).where(CampaignSlot.reel_id == r.id))
+            if planned is not None:
+                when = planned.post_at  # the campaign calendar's time
         try:
-            post = do_schedule(s, r, _when(at), caption, settings, "editor", not no_feed, manual)
+            post = do_schedule(s, r, when, caption, settings, "editor", not no_feed, manual)
         except ValueError as e:
             typer.echo(str(e), err=True)
             raise typer.Exit(1) from e
@@ -998,6 +1021,117 @@ def brief_cmd(
     typer.echo(f"Brief {brief_id} saved. Printable: http://127.0.0.1:8000/briefs/{brief_id}\n"
                f"After the shoot: mintflow ingest <folder> --client {client} --label ... "
                f"--brief {brief_id}; draft each reel with --idea <key>.")
+
+
+@app.command("opening-plan")
+def opening_plan(
+    client: str = typer.Option(..., help="Client slug"),
+    opening: str = typer.Option(..., help="Opening day, YYYY-MM-DD"),
+    menu: Path = typer.Option(..., exists=True, dir_okay=False, help="Menu JSON"),
+    people: bool = typer.Option(False, help="Releases signed: people may appear on camera"),
+    today: str | None = typer.Option(None, help="Plan as if today were YYYY-MM-DD"),
+) -> None:
+    """Opening day in a box: posts from teasers to week one, the shoots, and their briefs."""
+    import json
+    from datetime import date
+
+    from mintflow.brand import get_kit
+    from mintflow.brief import Menu, idea_performance
+    from mintflow.campaign import create_opening_campaign
+
+    engine = make_engine()
+    migrate(engine)
+    m = Menu.model_validate(json.loads(menu.read_text(encoding="utf-8")))
+    with session_scope(engine) as s:
+        c = _client(s, client)
+        camp, notes = create_opening_campaign(
+            s, c, date.fromisoformat(opening),
+            date.fromisoformat(today) if today else date.today(), m, get_kit(s, c), people,
+            idea_performance(s, c.id), idea_performance(s))
+        camp_id = camp.id
+    for n in notes:
+        typer.echo(f"note: {n}")
+    _show_campaign(camp_id)
+
+
+def _show_campaign(camp_id: int) -> None:
+    from mintflow.campaign import at_risk, slot_status
+    from mintflow.models import Campaign
+
+    engine = make_engine()
+    with session_scope(engine) as s:
+        camp = s.get(Campaign, camp_id)
+        if camp is None:
+            raise typer.BadParameter(f"No campaign {camp_id}")
+        typer.echo(f"Campaign {camp.id}: {camp.name} [{camp.status}]")
+        for sl in camp.slots:
+            ist = sl.post_at + timedelta(hours=5, minutes=30)
+            risk = at_risk(sl)
+            extra = f"brief {sl.brief_id}" if sl.kind == "shoot" else (
+                f"reel {sl.reel_id}" if sl.reel_id else f"idea {sl.idea}")
+            typer.echo(f"  #{sl.id:<4}{ist:%a %d %b %H:%M}  {sl.kind:<5} {sl.phase:<6} "
+                       f"{slot_status(sl):<12} {sl.title}  ({extra})"
+                       + (f"  !! {risk}" if risk else ""))
+    typer.echo(f"Page: http://127.0.0.1:8000/campaigns/{camp_id} · calendar file: "
+               f"mintflow campaign-ics --campaign {camp_id}")
+
+
+@app.command()
+def campaign(campaign_id: int = typer.Option(..., "--campaign", help="Campaign id")) -> None:
+    """Show a campaign calendar with live status and risks."""
+    _show_campaign(campaign_id)
+
+
+@app.command("campaign-approve")
+def campaign_approve(
+    campaign_id: int = typer.Option(..., "--campaign"),
+    by: str = typer.Option(..., help="Who approved the plan, e.g. 'Asha, Owner'"),
+) -> None:
+    """Record that the client approved the calendar."""
+    from mintflow.models import Campaign
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        camp = s.get(Campaign, campaign_id)
+        if camp is None:
+            raise typer.BadParameter(f"No campaign {campaign_id}")
+        camp.status, camp.approved_by = "approved", by
+    typer.echo(f"Campaign {campaign_id} approved by {by}")
+
+
+@app.command("slot-skip")
+def slot_skip(slot: int = typer.Option(...), undo: bool = typer.Option(False)) -> None:
+    """Drop (or restore) a planned post or shoot."""
+    from mintflow.models import CampaignSlot
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        sl = s.get(CampaignSlot, slot)
+        if sl is None:
+            raise typer.BadParameter(f"No slot {slot}")
+        sl.skipped = not undo
+    typer.echo(f"Slot {slot} {'restored' if undo else 'skipped'}")
+
+
+@app.command("campaign-ics")
+def campaign_ics(
+    campaign_id: int = typer.Option(..., "--campaign"),
+    out: Path = typer.Option(Path("campaign.ics"), help="Calendar file to write"),
+) -> None:
+    """Export shoots and posts as a calendar file (Google Calendar, Outlook, phone)."""
+    from mintflow.campaign import to_ics
+    from mintflow.models import Campaign
+
+    engine = make_engine()
+    migrate(engine)
+    with session_scope(engine) as s:
+        camp = s.get(Campaign, campaign_id)
+        if camp is None:
+            raise typer.BadParameter(f"No campaign {campaign_id}")
+        out.write_text(to_ics(camp), encoding="utf-8", newline="")
+    typer.echo(f"Written {out}: import it into the team calendar")
 
 
 if __name__ == "__main__":

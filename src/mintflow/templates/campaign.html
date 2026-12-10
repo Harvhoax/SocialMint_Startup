@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ camp.name }}{% endblock %}
+{% block content %}
+<h2>{{ camp.name }} <span class="tag {{ 'ok' if camp.status == 'approved' else '' }}">{{ camp.status }}{% if camp.approved_by %} by {{ camp.approved_by }}{% endif %}</span></h2>
+{% set risky = rows|selectattr("risk")|list %}
+{% if risky %}<div class="shot" style="border-color:#c9372c;margin-bottom:12px"><b>At risk ({{ risky|length }})</b><ul>{% for r in risky %}<li>{{ r.ist.strftime("%a %d %b %H:%M") }} · {{ r.s.title }}: {{ r.risk }}</li>{% endfor %}</ul></div>{% endif %}
+<table>
+<tr><th>When (IST)</th><th></th><th>Phase</th><th>What</th><th>Status</th><th>Links</th></tr>
+{% for r in rows %}{% set sl = r.s %}
+<tr style="{{ 'opacity:.45' if sl.skipped else '' }}{{ ';background:#eef6f1' if sl.kind == 'shoot' else '' }}">
+<td>{{ r.ist.strftime("%a %d %b %H:%M") }}</td><td>{{ "🎥" if sl.kind == "shoot" else "📱" }}</td><td>{{ sl.phase }}</td>
+<td>{{ sl.title }}{% if sl.notes %} <span class="meta">{{ sl.notes }}</span>{% endif %}</td>
+<td><span class="tag {{ 'ok' if r.status in ('live','scheduled','done','approved') else ('no' if r.risk else '') }}">{{ r.status }}</span>{% if r.risk %} <span class="meta">{{ r.risk }}</span>{% endif %}</td>
+<td class="meta">{% if sl.brief_id and sl.kind == "shoot" %}<a href="/briefs/{{ sl.brief_id }}">brief</a>{% endif %}{% if sl.reel_id %}<a href="/reels/{{ sl.reel_id }}">reel {{ sl.reel_id }}</a>{% elif sl.kind == "post" %}slot {{ sl.id }} · <code>{{ sl.idea }}</code>{% endif %}</td></tr>
+{% endfor %}</table>
+<p class="meta">Draft a post with <code>mintflow draft --shoot N --slot ID</code>; schedule without <code>--at</code> to use the planned time. Export: <code>mintflow campaign-ics --campaign {{ camp.id }}</code>.</p>
+{% endblock %}

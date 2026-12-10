@@ -328,7 +328,9 @@ def build_schedule(req: BriefRequest, shots: list[Shot]) -> list[Slot]:
 # ---- main -----------------------------------------------------------------------------------
 
 def make_brief(req: BriefRequest, menu: Menu, kit: BrandKit | None,
-               mine: dict | None = None, everyone: dict | None = None) -> Brief:
+               mine: dict | None = None, everyone: dict | None = None,
+               families: set[str] | None = None) -> Brief:
+    """families: only plan these idea families (used by campaign shoots)."""
     rng = random.Random(req.seed if req.seed is not None else
                         f"{req.cafe}-{req.shoot_date}")
     ctx = Ctx(req, menu, kit, rng)
@@ -339,7 +341,8 @@ def make_brief(req: BriefRequest, menu: Menu, kit: BrandKit | None,
             got = build(ctx, n)
             if got is None:
                 break
-            candidates.append(got)
+            if families is None or _family(got[0].key) in families:
+                candidates.append(got)
             if build is not idea_signature:
                 break
             n += 1
@@ -353,7 +356,7 @@ def make_brief(req: BriefRequest, menu: Menu, kit: BrandKit | None,
     needed = [shot_map[k] for i in chosen for k in i.shots if k in shot_map]
     shots = list({s.key: s for s in needed}.values())
     warnings = []
-    if len(chosen) < req.reels:
+    if len(chosen) < req.reels and families is None:
         warnings.append(f"Only {len(chosen)} ideas fit this menu; add signature items or "
                         "an opening date for more")
     if any(s.needs_people for s in shots) and not req.people_consent:

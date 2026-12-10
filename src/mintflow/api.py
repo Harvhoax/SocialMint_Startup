@@ -214,3 +214,18 @@ def brief_page(brief_id: int, request: Request, s: Session = Depends(db)):
     b = Brief.model_validate(row.data)
     return templates.TemplateResponse(request, "brief.html", {
         "b": b, "row": row, "shots": {x.key: x for x in b.shots}})
+
+
+@app.get("/campaigns/{campaign_id}", response_class=HTMLResponse)
+def campaign_page(campaign_id: int, request: Request, s: Session = Depends(db)):
+    from datetime import timedelta
+
+    from mintflow.campaign import at_risk, slot_status
+    from mintflow.models import Campaign
+
+    camp = s.get(Campaign, campaign_id)
+    if camp is None:
+        raise HTTPException(404, "Campaign not found")
+    rows = [{"s": sl, "status": slot_status(sl), "risk": at_risk(sl),
+             "ist": sl.post_at + timedelta(hours=5, minutes=30)} for sl in camp.slots]
+    return templates.TemplateResponse(request, "campaign.html", {"camp": camp, "rows": rows})

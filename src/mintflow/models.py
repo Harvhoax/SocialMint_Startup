@@ -423,3 +423,40 @@ class ShootBrief(Base):
     author: Mapped[str] = mapped_column(String(60))       # rules-v1 or ollama:<model>
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     client: Mapped[Client] = relationship()
+
+
+class Campaign(Base):
+    """A planned run of posts, e.g. the 30 days around a cafe's opening."""
+
+    __tablename__ = "campaigns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="opening")
+    name: Mapped[str] = mapped_column(String(200))
+    anchor_date: Mapped[str] = mapped_column(String(10))   # opening day, YYYY-MM-DD
+    status: Mapped[str] = mapped_column(String(12), default="draft")  # draft|approved|done
+    approved_by: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    client: Mapped[Client] = relationship()
+    slots: Mapped[list["CampaignSlot"]] = relationship(
+        back_populates="campaign", order_by="CampaignSlot.post_at", cascade="all, delete-orphan")
+
+
+class CampaignSlot(Base):
+    """One planned post (or shoot) in a campaign. Progress comes from the linked reel."""
+
+    __tablename__ = "campaign_slots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("campaigns.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="post")   # post | shoot
+    phase: Mapped[str] = mapped_column(String(10))                  # tease|bts|launch|week1
+    post_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # UTC
+    idea: Mapped[str | None] = mapped_column(String(40))
+    title: Mapped[str] = mapped_column(String(200))
+    notes: Mapped[str | None] = mapped_column(Text)
+    shoot_slot_id: Mapped[int | None] = mapped_column(ForeignKey("campaign_slots.id"))
+    brief_id: Mapped[int | None] = mapped_column(ForeignKey("shoot_briefs.id"))
+    reel_id: Mapped[int | None] = mapped_column(ForeignKey("reels.id"))
+    skipped: Mapped[bool] = mapped_column(Boolean, default=False)
+    campaign: Mapped[Campaign] = relationship(back_populates="slots")
+    reel: Mapped["Reel | None"] = relationship()
