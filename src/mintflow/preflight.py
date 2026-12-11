@@ -44,10 +44,12 @@ def _frames(video: Path, fps: float = 4.0, width: int = 270) -> tuple[list[np.nd
     step = max(1, round(src_fps / fps))
     out, i = [], 0
     while True:
-        ok, frame = cap.read()
-        if not ok:
+        if not cap.grab():  # grab() skips converting frames we don't sample
             break
         if i % step == 0:
+            ok, frame = cap.retrieve()
+            if not ok:
+                break
             h = int(frame.shape[0] * width / frame.shape[1])
             out.append(cv2.resize(frame, (width, h), interpolation=cv2.INTER_AREA))
         i += 1

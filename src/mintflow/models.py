@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -263,6 +264,7 @@ class Message(Base):
     """Every message in or out on a channel: audit trail and turnaround source."""
 
     __tablename__ = "messages"
+    __table_args__ = (Index("ix_messages_channel_external_id", "channel", "external_id"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id"), index=True)
     reel_id: Mapped[int | None] = mapped_column(ForeignKey("reels.id"), index=True)

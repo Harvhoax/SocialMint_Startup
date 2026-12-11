@@ -9,6 +9,7 @@ from mintflow.config import get_settings
 from mintflow.db import make_engine, migrate, session_scope
 from mintflow.media.ingest import ingest_folder
 from mintflow.models import Asset, Client, Shoot
+from mintflow.timeutil import today_ist
 
 app = typer.Typer(help="MintFlow command line")
 
@@ -120,6 +121,7 @@ def transcribe(
     """Transcribe every asset with audio in a shoot (word timestamps, romanised Hinglish)."""
     from hinglish_captions import Glossary
     from hinglish_captions.transcribe import TranscribeOptions, Transcriber
+
     from mintflow.speech import transcribe_asset
 
     engine = make_engine()
@@ -171,6 +173,7 @@ def captions(
 ) -> None:
     """Write SRT + ASS captions for an asset; optionally burn a preview MP4."""
     from hinglish_captions import Transcript
+
     from mintflow.models import TranscriptRecord
     from mintflow.speech import burn_preview, load_style, write_captions
 
@@ -506,12 +509,11 @@ def usage(
     month: str | None = typer.Option(None, help="YYYY-MM, default this month"),
 ) -> None:
     """Reels and revision rounds this month against the client's contract."""
-    from datetime import date
 
     from mintflow.meter import month_usage
 
-    y, m = (int(x) for x in month.split("-")) if month else (date.today().year,
-                                                            date.today().month)
+    y, m = (int(x) for x in month.split("-")) if month else (today_ist().year,
+                                                            today_ist().month)
     engine = make_engine()
     migrate(engine)
     with session_scope(engine) as s:
@@ -776,12 +778,11 @@ def report(
     month: str | None = typer.Option(None, help="YYYY-MM, default this month"),
 ) -> None:
     """Monthly proof: visits and clicks per reel next to Instagram reach."""
-    from datetime import date
 
     from mintflow.footfall import client_report
 
-    y, m = (int(x) for x in month.split("-")) if month else (date.today().year,
-                                                            date.today().month)
+    y, m = (int(x) for x in month.split("-")) if month else (today_ist().year,
+                                                            today_ist().month)
     engine = make_engine()
     migrate(engine)
     with session_scope(engine) as s:
@@ -952,6 +953,7 @@ def pilot_report_cmd(
 def backup(keep: int = typer.Option(14, help="How many backups to keep")) -> None:
     """Copy the database safely while the app runs (SQLite). Footage is not copied."""
     import sqlite3
+    from contextlib import closing
     from datetime import datetime
 
     settings = get_settings()
@@ -962,7 +964,8 @@ def backup(keep: int = typer.Option(14, help="How many backups to keep")) -> Non
     dst_dir = src.parent / "backups"
     dst_dir.mkdir(parents=True, exist_ok=True)
     dst = dst_dir / f"mintflow-{datetime.now():%Y%m%d-%H%M%S}.db"
-    with sqlite3.connect(src) as a, sqlite3.connect(dst) as b:
+    # sqlite3's own "with" only commits; closing() releases the files (matters on Windows)
+    with closing(sqlite3.connect(src)) as a, closing(sqlite3.connect(dst)) as b:
         a.backup(b)
     old = sorted(dst_dir.glob("mintflow-*.db"))[:-keep]
     for f in old:
@@ -1046,7 +1049,7 @@ def opening_plan(
         c = _client(s, client)
         camp, notes = create_opening_campaign(
             s, c, date.fromisoformat(opening),
-            date.fromisoformat(today) if today else date.today(), m, get_kit(s, c), people,
+            date.fromisoformat(today) if today else today_ist(), m, get_kit(s, c), people,
             idea_performance(s, c.id), idea_performance(s))
         camp_id = camp.id
     for n in notes:

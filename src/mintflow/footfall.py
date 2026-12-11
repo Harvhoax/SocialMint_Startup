@@ -13,7 +13,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -31,7 +31,9 @@ from mintflow.models import (
     Shoot,
     ShortLink,
 )
+from mintflow.timeutil import IST
 
+DUPLICATE_WINDOW = timedelta(minutes=2)
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L: easy to read out loud
 
 
@@ -143,6 +145,14 @@ def redeem(session: Session, client: Client, code: str, recorded_by: str,
         return RedeemResult(False, "Bill amount looks wrong")
     if party_size is not None and not 1 <= party_size <= 100:
         return RedeemResult(False, "Party size looks wrong")
+    recent = bill_amount and session.scalar(select(Redemption).where(
+        Redemption.code_id == oc.id, Redemption.at >= _now() - DUPLICATE_WINDOW,
+        Redemption.bill_amount == bill_amount,
+        Redemption.party_size.is_(None) if party_size is None
+        else Redemption.party_size == party_size).limit(1))
+    if recent:  # the same bill twice within minutes: a resent form, not a new table
+        return RedeemResult(False, f"{oc.code} with the same bill was logged a moment ago. "
+                                   "If this is another customer, wait a minute and log again.")
     r = Redemption(code_id=oc.id, source=source, bill_amount=bill_amount,
                    party_size=party_size, recorded_by=recorded_by)
     session.add(r)
@@ -246,8 +256,10 @@ class ClientReport:
 
 
 def month_bounds(year: int, month: int) -> tuple[datetime, datetime]:
-    start = datetime(year, month, 1, tzinfo=UTC)
-    return start, datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=UTC)
+    """The calendar month in India (IST), as UTC times for the database."""
+    start = datetime(year, month, 1, tzinfo=IST).astimezone(UTC)
+    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=IST).astimezone(UTC)
+    return start, end
 
 
 def client_report(session: Session, client: Client, year: int, month: int) -> ClientReport:
@@ -256,31 +268,60 @@ def client_report(session: Session, client: Client, year: int, month: int) -> Cl
     rep = ClientReport(client.name, year, month)
     codes = session.scalars(select(OfferCode).where(OfferCode.client_id == client.id)
                             .order_by(OfferCode.id)).all()
+    ids = [oc.id for oc in codes]
+    if not ids:
+        return rep
+    # three grouped queries for the whole month, instead of three per code
+    visits = {row.code_id: row for row in session.execute(
+        select(Redemption.code_id, func.count().label("n"),
+               func.coalesce(func.sum(Redemption.bill_amount), 0).label("bill"),
+               func.sum(func.coalesce(Redemption.party_size, 1)).label("people"))
+        .where(Redemption.code_id.in_(ids), Redemption.at >= start, Redemption.at < end)
+        .group_by(Redemption.code_id))}
+    clicks = dict(session.execute(
+        select(ShortLink.code_id, func.count()).select_from(Click).join(ShortLink)
+        .where(ShortLink.code_id.in_(ids), Click.device != "bot",
+               Click.at >= start, Click.at < end)
+        .group_by(ShortLink.code_id)).all())
+    posts: dict[int, Post] = {}
+    reel_ids = {oc.reel_id for oc in codes if oc.reel_id}
+    if reel_ids:
+        for post in session.scalars(select(Post).where(
+                Post.reel_id.in_(reel_ids), Post.status == "published").order_by(Post.id)):
+            posts[post.reel_id] = post  # the latest published post per reel wins
     for oc in codes:
-        reds = session.scalars(select(Redemption).where(
-            Redemption.code_id == oc.id, Redemption.at >= start, Redemption.at < end)).all()
-        clicks = session.scalar(
-            select(func.count()).select_from(Click).join(ShortLink)
-            .where(ShortLink.code_id == oc.id, Click.device != "bot",
-                   Click.at >= start, Click.at < end)) or 0
-        post = None
-        if oc.reel_id:
-            post = session.scalar(select(Post).where(Post.reel_id == oc.reel_id,
-                                                     Post.status == "published")
-                                  .order_by(Post.id.desc()))
-        if not reds and not clicks and post is None:
+        v, n_clicks = visits.get(oc.id), clicks.get(oc.id, 0)
+        post = posts.get(oc.reel_id) if oc.reel_id else None
+        if v is None and not n_clicks and post is None:
             continue
         ins = (post.insights or {}) if post else {}
         rep.rows.append(ReelProof(
             reel_id=oc.reel_id, title=oc.reel.title if oc.reel else (oc.label or oc.code),
             code=oc.code, published=post.published_at if post else None,
             permalink=post.permalink if post else None,
-            reach=ins.get("reach"), views=ins.get("views"), clicks=clicks,
-            visits=len(reds), bill_total=sum(r.bill_amount or 0 for r in reds),
-            people=sum(r.party_size or 1 for r in reds)))
+            reach=ins.get("reach"), views=ins.get("views"), clicks=n_clicks,
+            visits=v.n if v else 0, bill_total=float(v.bill) if v else 0.0,
+            people=int(v.people) if v else 0))
     rep.rows.sort(key=lambda r: (-r.visits, -r.clicks))
     return rep
 
 
 def reels_for_client(session: Session, client: Client) -> list[Reel]:
     return session.scalars(select(Reel).join(Shoot).where(Shoot.client_id == client.id)).all()
+
+
+class OnceTokens:
+    """One-time form tokens, so a refresh or double tap can't log the same visit twice."""
+
+    def __init__(self, ttl_s: float = 3600):
+        self.ttl_s = ttl_s
+        self._issued: dict[str, float] = {}
+
+    def issue(self, now: float) -> str:
+        self._issued = {t: at for t, at in self._issued.items() if now - at < self.ttl_s}
+        token = secrets.token_urlsafe(16)
+        self._issued[token] = now
+        return token
+
+    def use(self, token: str) -> bool:
+        return self._issued.pop(token, None) is not None

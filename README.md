@@ -63,10 +63,13 @@ The approver gets each option as a video, then buttons: Approve A/B/C, Request c
 Call me. Change requests can be text or a voice note in Hinglish; voice is transcribed
 locally, both are turned into timestamped tasks (rules parser, or a local Ollama model if
 `MINTFLOW_OLLAMA_MODEL` is set), and an editor confirms or rejects them at `/reels/<id>`.
-Unanswered reviews get a reminder at 24 h and a call flag at 48 h.
+Unanswered reviews get a reminder at 24 h and a call flag at 48 h, sent only between
+09:00 and 21:00 IST (`MINTFLOW_REMINDER_HOURS`).
 
-WhatsApp: set the `MINTFLOW_WHATSAPP_*` values, expose `/webhooks/whatsapp` over HTTPS
-(Cloudflare Tunnel or ngrok free), and register it in the Meta app. The first message to a
+WhatsApp: set the `MINTFLOW_WHATSAPP_*` values. The webhook is on the public app
+(`uvicorn mintflow.public:app --port 8001`, the one behind the Cloudflare Tunnel), at
+`/webhooks/whatsapp`; register that HTTPS address in the Meta app. The dashboard
+(`mintflow.api`) stays on this computer and refuses other host names and cross-site posts. The first message to a
 client outside a 24-hour window must be an approved template (paid).
 
 Shot analysis (Week 2) is deterministic: PySceneDetect finds cuts, then each take is split

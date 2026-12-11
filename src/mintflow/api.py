@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
@@ -7,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from mintflow import __version__
 from mintflow.config import get_settings
@@ -22,6 +24,7 @@ from mintflow.models import (
     Shoot,
     Shot,
 )
+from mintflow.timeutil import today_ist
 
 settings = get_settings()
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
@@ -29,6 +32,22 @@ engine = make_engine()
 migrate(engine)
 
 app = FastAPI(title="MintFlow", version=__version__)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.dashboard_hosts)
+
+
+@app.middleware("http")
+async def same_origin_writes(request: Request, call_next):
+    """Refuse state-changing requests sent by another website (CSRF).
+
+    Browsers attach Origin (or at least Referer) to cross-site form posts. A request whose
+    origin is a different host than the one it was sent to is refused; scripts and the CLI,
+    which send neither header, are not affected.
+    """
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        source = request.headers.get("origin") or request.headers.get("referer")
+        if source and urlsplit(source).netloc != request.headers.get("host"):
+            return PlainTextResponse("Cross-site request refused", status_code=403)
+    return await call_next(request)
 app.mount("/media", StaticFiles(directory=settings.storage_dir), name="media")
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 
@@ -140,33 +159,6 @@ def revision_resolve(req_id: int, action: str, s: Session = Depends(db)):
     return RedirectResponse(f"/reels/{req.reel_id}", status_code=303)
 
 
-@app.get("/webhooks/whatsapp", response_class=PlainTextResponse)
-def whatsapp_verify(request: Request):
-    q = request.query_params
-    if (settings.whatsapp_verify_token and q.get("hub.mode") == "subscribe"
-            and q.get("hub.verify_token") == settings.whatsapp_verify_token):
-        return q.get("hub.challenge", "")
-    raise HTTPException(403, "Verification failed")
-
-
-@app.post("/webhooks/whatsapp")
-async def whatsapp_inbound(request: Request):
-    from mintflow.approvals import get_channel, handle_event
-    from mintflow.channels.whatsapp import parse_webhook, verify_signature
-
-    raw = await request.body()
-    if not settings.whatsapp_app_secret or not verify_signature(
-            settings.whatsapp_app_secret, raw, request.headers.get("x-hub-signature-256")):
-        raise HTTPException(401, "Bad signature")
-    channel = get_channel(settings, "whatsapp")
-    for ev in parse_webhook(await request.json()):
-        with session_scope(engine) as s:
-            result = handle_event(s, ev, channel, settings)
-        if result.reply:
-            channel.send_text(ev.chat_id, result.reply)
-    return {"ok": True}
-
-
 @app.post("/shots/{shot_id}/label/{value}", response_class=HTMLResponse)
 def label_shot(request: Request, shot_id: int, value: str, s: Session = Depends(db)):
     """Editor keep/drop label (HTMX). value: keep | drop | clear."""
@@ -184,7 +176,6 @@ def label_shot(request: Request, shot_id: int, value: str, s: Session = Depends(
 def client_report_page(slug: str, request: Request, month: str | None = None,
                        s: Session = Depends(db)):
     import calendar
-    from datetime import date
 
     from mintflow.footfall import client_report
     from mintflow.models import Client
@@ -193,8 +184,8 @@ def client_report_page(slug: str, request: Request, month: str | None = None,
     if c is None:
         raise HTTPException(404, "Client not found")
     try:
-        y, m = (int(x) for x in month.split("-")) if month else (date.today().year,
-                                                                date.today().month)
+        y, m = (int(x) for x in month.split("-")) if month else (today_ist().year,
+                                                                today_ist().month)
         rep = client_report(s, c, y, m)
     except ValueError:
         raise HTTPException(400, "month must be YYYY-MM") from None

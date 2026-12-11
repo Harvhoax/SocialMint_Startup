@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mintflow.brand import blocking
-from mintflow.channels.base import Channel, DraftRef, InboundEvent
+from mintflow.channels.base import Channel, ChannelError, DraftRef, InboundEvent
 from mintflow.config import Settings
 from mintflow.feedback import parse_feedback
 from mintflow.lifecycle import ReelState
@@ -29,6 +29,7 @@ from mintflow.models import (
     ReelEvent,
     RevisionRequest,
 )
+from mintflow.timeutil import IST_OFFSET
 
 TranscriberFactory = Callable[[], object]  # returns object with .transcribe(Path)
 
@@ -201,6 +202,10 @@ class HandleResult:
 def handle_event(session: Session, ev: InboundEvent, channel: Channel, settings: Settings,
                  transcriber_factory: TranscriberFactory | None = None) -> HandleResult:
     agency = settings.agency_name
+    if ev.external_id and session.scalar(select(Message.id).where(
+            Message.channel == ev.channel, Message.direction == "in",
+            Message.external_id == ev.external_id).limit(1)):
+        return HandleResult(None)  # redelivered (webhook retry or worker restart): done already
     if ev.kind == "link":
         client = session.scalar(select(Client).where(Client.link_code == (ev.text or "")))
         log(session, ev.channel, "in", "link", client, None, {"code_ok": bool(client)},
@@ -307,8 +312,12 @@ def run_reminders(session: Session, channels: dict[str, Channel], settings: Sett
                   now: datetime | None = None) -> int:
     now = now or _now()
     sent = 0
+    start_h, end_h = settings.reminder_hours
+    if not start_h <= (now + IST_OFFSET).hour < end_h:
+        return 0  # no reminders at night; they go out the next morning
     reels = session.scalars(select(Reel).where(Reel.state == ReelState.CLIENT_REVIEW.value,
-                                               Reel.client_sent_at.is_not(None))).all()
+                                               Reel.client_sent_at.is_not(None),
+                                               Reel.reminders_sent < 2)).all()
     for reel in reels:
         client = reel.shoot.client
         channel = channels.get(client.approval_channel)
@@ -317,16 +326,22 @@ def run_reminders(session: Session, channels: dict[str, Channel], settings: Sett
             continue
         waited = now - _aware(reel.client_sent_at)
         if reel.reminders_sent == 0 and waited >= timedelta(hours=settings.reminder_after_hours):
-            channel.send_text(chat, f"Gentle reminder: '{reel.title}' is waiting for your "
-                                    "approval. Just tap Approve on the option you like.")
-            reel.reminders_sent = 1
+            text = (f"Gentle reminder: '{reel.title}' is waiting for your approval. Just tap "
+                    "Approve on the option you like.")
         elif reel.reminders_sent == 1 and waited >= timedelta(
                 hours=settings.escalate_after_hours):
-            channel.send_text(chat, f"We'll give you a quick call about '{reel.title}' so it "
-                                    "can go live on time.")
-            reel.reminders_sent, reel.call_requested = 2, True
+            text = (f"We'll give you a quick call about '{reel.title}' so it can go live on "
+                    "time.")
         else:
             continue
+        try:
+            channel.send_text(chat, text)
+        except ChannelError as exc:  # one bad chat must not undo (and re-send) the others
+            print(f"reminder for reel {reel.id} failed: {exc}")
+            continue
+        reel.reminders_sent += 1
+        reel.call_requested = reel.call_requested or reel.reminders_sent == 2
+        session.flush()
         log(session, channel.name, "out", f"reminder{reel.reminders_sent}", client, reel)
         sent += 1
     return sent
@@ -342,16 +357,21 @@ class ReelMetrics:
 
 
 def reel_metrics(session: Session) -> list[ReelMetrics]:
+    reels = session.scalars(select(Reel).order_by(Reel.id)).all()
+    first_sent: dict[int, datetime] = {}
+    approved: dict[int, datetime] = {}
+    for e in session.scalars(select(ReelEvent).where(
+            ReelEvent.to_state.in_(("client_review", "approved"))).order_by(ReelEvent.id)):
+        target = first_sent if e.to_state == "client_review" else approved
+        target.setdefault(e.reel_id, e.at)
+    rounds = dict(session.execute(
+        select(RevisionRequest.reel_id, func.count())
+        .where(RevisionRequest.status.in_(("pending", "confirmed")))
+        .group_by(RevisionRequest.reel_id)).all())
     out = []
-    for reel in session.scalars(select(Reel).order_by(Reel.id)).all():
-        events = session.scalars(select(ReelEvent).where(ReelEvent.reel_id == reel.id)
-                                 .order_by(ReelEvent.id)).all()
-        first_sent = next((e.at for e in events if e.to_state == "client_review"), None)
-        approved = next((e.at for e in events if e.to_state == "approved"), None)
-        hours = round((_aware(approved) - _aware(first_sent)).total_seconds() / 3600, 2) \
-            if first_sent and approved else None
-        rounds = session.scalar(select(func.count()).select_from(RevisionRequest).where(
-            RevisionRequest.reel_id == reel.id,
-            RevisionRequest.status.in_(("pending", "confirmed")))) or 0
-        out.append(ReelMetrics(reel.id, reel.title, reel.state, hours, rounds))
+    for reel in reels:
+        sent, ok = first_sent.get(reel.id), approved.get(reel.id)
+        hours = round((_aware(ok) - _aware(sent)).total_seconds() / 3600, 2) \
+            if sent and ok else None
+        out.append(ReelMetrics(reel.id, reel.title, reel.state, hours, rounds.get(reel.id, 0)))
     return out

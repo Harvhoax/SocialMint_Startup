@@ -154,9 +154,88 @@ def test_public_app_redirect_and_redeem_page(monkeypatch, tmp_path):
     assert web.get("/r/zzzzzz").status_code == 404
     assert web.get("/redeem/nopin").status_code == 404     # no PIN set: page doesn't exist
     assert web.get("/docs").status_code == 404 and web.get("/reels/1").status_code == 404
-    form = {"code": code.lower(), "pin": "4821", "bill": "₹1,200", "people": "4"}
+    import re
+
+    def nonce(html):
+        return re.search(r'name="nonce" value="([^"]+)"', html).group(1)
+
+    page = web.get("/redeem/brew")
+    form = {"code": code.lower(), "pin": "4821", "bill": "₹1,200", "people": "4",
+            "nonce": nonce(page.text)}
     ok = web.post("/redeem/brew", data=form)
     assert ok.status_code == 200 and "Visit #1" in ok.text
+    again = web.post("/redeem/brew", data=form)  # browser refresh re-sends the same form
+    assert again.status_code == 409 and "already sent" in again.text
+    form["nonce"] = nonce(ok.text)
     for _ in range(5):
         assert web.post("/redeem/brew", data={**form, "pin": "0000"}).status_code == 403
     assert web.post("/redeem/brew", data=form).status_code == 429  # locked even with right PIN
+
+
+def test_refresh_does_not_log_the_same_visit_twice(world):
+    with session_scope(world) as s:
+        c, reel = s.scalar(select(Client).where(Client.slug == "brew")), s.scalar(select(Reel))
+        oc = issue_code(s, c, "BREW10", reel)
+        assert redeem(s, c, oc.code, "x", bill_amount=640, party_size=2).ok
+        again = redeem(s, c, oc.code, "x", bill_amount=640, party_size=2)
+        assert not again.ok and "a moment ago" in again.message
+        assert redeem(s, c, oc.code, "x", bill_amount=300, party_size=1).ok  # another table
+        assert redeem(s, c, oc.code, "x").ok and redeem(s, c, oc.code, "x").ok  # no bill
+
+
+def test_month_report_uses_india_time(world):
+    from mintflow.models import Redemption
+
+    with session_scope(world) as s:
+        c, reel = s.scalar(select(Client).where(Client.slug == "brew")), s.scalar(select(Reel))
+        oc = issue_code(s, c, "BREW10", reel)
+        # 1 Dec 01:00 IST is still 30 Nov in UTC; the cafe counts it in December
+        s.add(Redemption(code_id=oc.id, source="counter", recorded_by="x",
+                         at=datetime(2026, 11, 30, 19, 30, tzinfo=UTC)))
+        s.flush()
+        assert client_report(s, c, 2026, 12).visits == 1
+        assert client_report(s, c, 2026, 11).visits == 0
+
+
+def test_head_requests_are_not_clicks(monkeypatch, tmp_path):
+    monkeypatch.setenv("MINTFLOW_DATABASE_URL", f"sqlite:///{(tmp_path / 'h.db').as_posix()}")
+    import importlib
+
+    import mintflow.public as public
+    from mintflow import config
+    from mintflow.models import Click
+
+    config.get_settings.cache_clear()
+    public = importlib.reload(public)
+    with session_scope(public.engine) as s:
+        c = Client(name="Brew Cafe", slug="brew")
+        s.add(c)
+        s.flush()
+        slug = make_link(s, c, "maps", "https://maps.app.goo.gl/x").slug
+    web = TestClient(public.app)
+    assert web.head(f"/r/{slug}", follow_redirects=False).status_code == 405
+    web.get(f"/r/{slug}", headers={"user-agent": "Mobile Android"}, follow_redirects=False)
+    with session_scope(public.engine) as s:
+        assert len(s.scalars(select(Click)).all()) == 1
+    config.get_settings.cache_clear()
+
+
+def test_whatsapp_webhook_is_on_the_public_app_and_signed(monkeypatch, tmp_path):
+    monkeypatch.setenv("MINTFLOW_DATABASE_URL", f"sqlite:///{(tmp_path / 'w.db').as_posix()}")
+    monkeypatch.setenv("MINTFLOW_WHATSAPP_APP_SECRET", "s3cret")
+    monkeypatch.setenv("MINTFLOW_WHATSAPP_VERIFY_TOKEN", "vt")
+    import importlib
+
+    from mintflow import config
+
+    config.get_settings.cache_clear()
+    import mintflow.public as public
+
+    public = importlib.reload(public)
+    web = TestClient(public.app)
+    ok = web.get("/webhooks/whatsapp", params={"hub.mode": "subscribe",
+                                               "hub.verify_token": "vt", "hub.challenge": "42"})
+    assert ok.status_code == 200 and ok.text == "42"
+    assert web.post("/webhooks/whatsapp", content=b"{}",
+                    headers={"x-hub-signature-256": "sha256=bad"}).status_code == 401
+    config.get_settings.cache_clear()

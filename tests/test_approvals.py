@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-
 from hinglish_captions import Transcript, Word
+
 from mintflow.approvals import (
     ensure_link_code,
     handle_event,
@@ -14,7 +14,7 @@ from mintflow.approvals import (
     run_reminders,
     send_for_review,
 )
-from mintflow.channels.base import InboundEvent
+from mintflow.channels.base import ChannelError, InboundEvent
 from mintflow.config import Settings
 from mintflow.db import init_db, make_engine, session_scope
 from mintflow.lifecycle import ReelState
@@ -137,10 +137,48 @@ def test_reminders_then_escalation(world):
         handle_event(s, ev("link", text=code), ch, settings)
         reel = s.get(Reel, 1)
         send_for_review(s, reel, ch, "editor")
-        t0 = datetime.now(UTC)
+        t0 = datetime(2026, 12, 1, 5, 30, tzinfo=UTC)  # 11:00 IST
+        reel.client_sent_at = t0
         chans = {"telegram": ch}
         assert run_reminders(s, chans, settings, t0 + timedelta(hours=2)) == 0
         assert run_reminders(s, chans, settings, t0 + timedelta(hours=25)) == 1
         assert run_reminders(s, chans, settings, t0 + timedelta(hours=26)) == 0
+        # 49 h later is 12:00 IST; 61 h later would be 00:00 IST, when nothing is sent
         assert run_reminders(s, chans, settings, t0 + timedelta(hours=49)) == 1
         assert reel.call_requested and reel.reminders_sent == 2
+
+
+def test_no_reminders_at_night_and_failures_dont_resend(world):
+    engine, settings, code = world
+    ch = FakeChannel()
+    with session_scope(engine) as s:
+        handle_event(s, ev("link", text=code), ch, settings)
+        reel = s.get(Reel, 1)
+        send_for_review(s, reel, ch, "editor")
+        t0 = datetime(2026, 12, 1, 5, 30, tzinfo=UTC)
+        reel.client_sent_at = t0
+        chans = {"telegram": ch}
+        night = t0 + timedelta(hours=37)          # 00:00 IST next-but-one day
+        assert run_reminders(s, chans, settings, night) == 0 and reel.reminders_sent == 0
+
+        def broken(chat, text):
+            raise ChannelError("chat blocked the bot")
+
+        ch.send_text = broken
+        assert run_reminders(s, chans, settings, t0 + timedelta(hours=25)) == 0
+        assert reel.reminders_sent == 0             # not marked as sent, tried again later
+
+
+def test_redelivered_message_is_handled_once(world):
+    engine, settings, code = world
+    ch = FakeChannel()
+    with session_scope(engine) as s:
+        handle_event(s, ev("link", text=code), ch, settings)
+        send_for_review(s, s.get(Reel, 1), ch, "editor")
+        first = ev("text", text="music change karo")
+        first.external_id = "123:77"
+        assert handle_event(s, first, ch, settings).reply
+        again = ev("text", text="music change karo")
+        again.external_id = "123:77"
+        assert handle_event(s, again, ch, settings).reply is None
+        assert len(s.query(RevisionRequest).one().tasks) == 1

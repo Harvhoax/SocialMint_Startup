@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     proxy_height: int = 1920
     proxy_width: int = 1080
     proxy_fps: int = 30
+    # Host names the internal dashboard answers to. It is meant for this computer only;
+    # other names are refused so a web page can't reach it by DNS tricks.
+    dashboard_hosts: list[str] = ["127.0.0.1", "localhost", "testserver"]
+    # Approval reminders only go out between these local (IST) hours.
+    reminder_hours: tuple[int, int] = (9, 21)
     # Approvals. Secrets come from .env only; never commit them.
     telegram_bot_token: str | None = None
     whatsapp_token: str | None = None

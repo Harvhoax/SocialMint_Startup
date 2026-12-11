@@ -116,7 +116,7 @@ def parse_update(update: dict) -> InboundEvent | None:
     if not msg:
         return None
     chat = str(msg["chat"]["id"])
-    ext = str(msg.get("message_id"))
+    ext = f"{chat}:{msg.get('message_id')}"  # message ids repeat across chats
     name = (msg.get("from") or {}).get("first_name")
     if voice := (msg.get("voice") or msg.get("audio")):
         return InboundEvent("telegram", "voice", chat, media_ref=voice["file_id"],

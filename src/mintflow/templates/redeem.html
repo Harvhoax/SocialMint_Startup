@@ -23,6 +23,7 @@
 <p class="sub">Customer showed a reel code? Log it here.</p>
 {% if msg %}<div class="msg {{ 'ok' if ok else 'bad' }}">{{ msg }}</div>{% endif %}
 <form method="post" autocomplete="off">
+  <input type="hidden" name="nonce" value="{{ nonce }}">
   <label for="code">Code</label>
   <input id="code" name="code" required maxlength="40" value="{{ code or '' }}" placeholder="BREW10-K7Q" autocapitalize="characters">
   <div class="row">

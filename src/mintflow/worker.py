@@ -36,8 +36,13 @@ def telegram_once(engine, tg: TelegramChannel, settings: Settings, offset: int |
         ev = parse_update(upd)
         if ev is None:
             continue
-        with session_scope(engine) as s:
-            result = handle_event(s, ev, tg, settings, transcriber)
+        try:
+            with session_scope(engine) as s:
+                result = handle_event(s, ev, tg, settings, transcriber)
+        except Exception as exc:  # one bad message must not stop the bot or loop forever
+            print(f"update {upd['update_id']} failed: {type(exc).__name__}: {exc}")
+            _offset_file(settings).write_text(str(offset))
+            continue
         try:
             if ev.ack_ref:
                 tg.acknowledge(ev)
@@ -88,10 +93,13 @@ def run(engine, settings: Settings, reminder_every_s: int = 300,
             else:
                 time.sleep(20)
             if time.monotonic() >= next_reminder:
-                with session_scope(engine) as s:
-                    n = run_reminders(s, channels, settings) if channels else 0
-                if n:
-                    print(f"sent {n} reminder(s)")
+                try:
+                    with session_scope(engine) as s:
+                        n = run_reminders(s, channels, settings) if channels else 0
+                    if n:
+                        print(f"sent {n} reminder(s)")
+                except Exception as exc:  # keep approvals and publishing running
+                    print(f"reminder error: {type(exc).__name__}: {exc}")
                 next_reminder = time.monotonic() + reminder_every_s
             if time.monotonic() >= next_publish:
                 insights = time.monotonic() >= next_insights

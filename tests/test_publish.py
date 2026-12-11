@@ -163,6 +163,29 @@ def test_retryable_failure_then_success_never_double_posts(world):
                    for c in graph.calls) == 1  # one container ever created
 
 
+def test_crash_after_publishing_resumes_without_a_second_post(world):
+    engine, settings = world
+    graph = FakeGraph()
+    original = graph.__call__
+
+    def crash_on_permalink(request):
+        if request.url.path.endswith("/M1"):
+            raise RuntimeError("process died")  # after Instagram already published
+        return original(request)
+
+    with session_scope(engine) as s:
+        schedule(s, s.scalar(select(Reel)), datetime.now(UTC), "Hi", settings, "editor")
+    with session_scope(engine) as s:
+        publish_due(s, settings, ig_for(crash_on_permalink), sleep=lambda _: None)
+    with session_scope(engine) as s:  # the record survived: container kept, retry queued
+        post = s.scalar(select(Post))
+        assert (post.status, post.container_id) == ("scheduled", "C1")
+        graph.statuses = ["PUBLISHED"]
+        publish_due(s, settings, ig_for(graph), now=datetime.now(UTC) + timedelta(hours=1))
+        assert post.status == "published"
+    assert graph.published == 1   # Instagram saw exactly one publish call
+
+
 def test_permanent_failure_and_bad_token_message(world):
     engine, settings = world
     graph = FakeGraph(fail_publish=(400, {"error": {"message": f"bad token {TOKEN}",

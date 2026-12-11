@@ -158,8 +158,13 @@ def mark_published(session: Session, post: Post, actor: str, permalink: str | No
 
 def publish_one(session: Session, post: Post, ig: InstagramClient, video: Path,
                 sleep=None) -> None:
-    """Run (or resume) the publish steps. Safe to call again after a failure."""
+    """Run (or resume) the publish steps. Safe to call again after a failure.
+
+    Commits at each step Instagram can't take back (container made, post published), so a
+    crash or a later error never rolls back the record and causes a second post.
+    """
     post.attempts += 1
+    session.commit()
     try:
         if post.container_id:
             status = ig.status(post.container_id)
@@ -171,13 +176,15 @@ def publish_one(session: Session, post: Post, ig: InstagramClient, video: Path,
         if not post.container_id:
             post.status = "uploading"
             post.container_id, uri = ig.create_container(post.caption, post.share_to_feed)
-            session.flush()
+            session.commit()
             ig.upload(uri, video)
         post.status = "processing"
-        session.flush()
+        session.commit()
         ig.wait_ready(post.container_id, **({"sleep": sleep} if sleep else {}))
         done = ig.publish(post.container_id)
         mark_published(session, post, "system:instagram", done.permalink, done.media_id)
+    except OSError as exc:  # the video file is missing or unreadable: needs a person
+        post.status, post.error = "failed", f"video file: {exc}"
     except InstagramError as exc:
         post.error = str(exc)
         if exc.retryable and post.attempts < MAX_ATTEMPTS:
@@ -185,12 +192,18 @@ def publish_one(session: Session, post: Post, ig: InstagramClient, video: Path,
             post.scheduled_at = _now() + timedelta(minutes=15 * post.attempts)
         else:
             post.status = "failed"
+    except Exception as exc:  # unexpected (bug, network library): retry later, resume safely
+        post.error = f"unexpected: {type(exc).__name__}: {exc}"[:500]
+        post.status = "scheduled" if post.attempts < MAX_ATTEMPTS else "failed"
+        post.scheduled_at = _now() + timedelta(minutes=15 * post.attempts)
+    session.commit()
 
 
 def due_posts(session: Session, now: datetime | None = None) -> list[Post]:
     now = now or _now()
     posts = session.scalars(select(Post).where(Post.status == "scheduled",
-                                               Post.mode == "api")).all()
+                                               Post.mode == "api")
+                            .order_by(Post.scheduled_at)).all()
     return [p for p in posts if _aware(p.scheduled_at) <= now]
 
 
@@ -215,7 +228,6 @@ def publish_due(session: Session, settings: Settings, factory: ClientFactory | N
             done.append(post)
             continue
         publish_one(session, post, ig, video, sleep)
-        session.flush()
         done.append(post)
     return done
 
